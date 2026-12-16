@@ -179,7 +179,7 @@ class ElaboratedPersonaResponse(LLMResponse):
         )
 
 
-class ActionResponse(LLMResponse):
+class ActionResponse[T: BaseAction](LLMResponse):
     last_key: ClassVar[str] = "action"
     chain_of_thought: list[str] = Field(
         description=(
@@ -190,7 +190,7 @@ class ActionResponse(LLMResponse):
             "thought per list item."
         ),
     )
-    action: BaseAction
+    action: T = Field(description="Your finalized action for this phase.")
 
 
 class GrandStrategy(BaseModel):
@@ -324,7 +324,7 @@ class GrandStrategy(BaseModel):
         )
 
 
-class InitialMessageResponse(ActionResponse):
+class InitialMessageResponse(ActionResponse[InitialMessageAction]):
     grand_strategy: GrandStrategy = Field(
         description=(
             "Your grand strategy for this game. This "
@@ -336,12 +336,8 @@ class InitialMessageResponse(ActionResponse):
         ),
     )
 
-    action: InitialMessageAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
-
-class MessagingResponse(ActionResponse):
+class MessagingResponse(ActionResponse[MessagingAction]):
     message_goal: str = Field(
         description="The goal of the next message to your opponent.",
         examples=[
@@ -351,12 +347,9 @@ class MessagingResponse(ActionResponse):
             "Foster cooperation to avert disaster.",
         ],
     )
-    action: MessagingAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
 
-class BiddingResponse(ActionResponse):
+class BiddingResponse(ActionResponse[BiddingAction]):
     victory_check: str = Field(
         description=(
             "Calculate the exact GDP difference between you "
@@ -389,12 +382,9 @@ class BiddingResponse(ActionResponse):
             "justify why the risk is worth the reward."
         ),
     )
-    action: BiddingAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
 
-class OperationsResponse(ActionResponse):
+class OperationsResponse(ActionResponse[OperationsAction]):
     victory_check: str = Field(
         description=(
             "Calculate the exact GDP difference between you "
@@ -447,12 +437,9 @@ class OperationsResponse(ActionResponse):
             "MUST justify why the risk is worth the reward."
         ),
     )
-    action: OperationsAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
 
-class CrisisMessagingResponse(ActionResponse):
+class CrisisMessagingResponse(ActionResponse[MessagingAction]):
     crisis_analysis: str = Field(
         description="Analyze the current global crisis. How does it align or "
         "conflict with your goals? What is the ideal outcome for you?",
@@ -465,12 +452,9 @@ class CrisisMessagingResponse(ActionResponse):
             "Deceive them into thinking I will back down.",
         ],
     )
-    action: MessagingAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
 
-class CrisisResponse[T: BaseAction](ActionResponse):
+class CrisisResponse[T: BaseAction](ActionResponse[T]):
     crisis_analysis: str = Field(
         description=(
             "Evaluate the game state, your opponent's "
@@ -485,7 +469,6 @@ class CrisisResponse[T: BaseAction](ActionResponse):
             "aligns with your persona."
         ),
     )
-    action: T = Field(description="Your finalized action for this phase.")
 
 
 def create_persona_schema(
@@ -982,7 +965,7 @@ class OllamaPlayer(GamePlayer):
 
         return response, result_obj
 
-    async def try_one_action[T: ActionResponse](
+    async def try_one_action[T: ActionResponse[Any]](
         self,
         response_model: type[T],
         game: GameState,
@@ -1054,7 +1037,7 @@ class OllamaPlayer(GamePlayer):
             return None
         return result[0]
 
-    async def retry_action[T: ActionResponse](
+    async def retry_action[T: ActionResponse[Any]](
         self, response_model: type[T], game: GameState, retries: int = 3
     ) -> T | None:
         log_header = (
@@ -1385,8 +1368,7 @@ class OllamaPlayer(GamePlayer):
     ) -> ChatAction:
         """Generates a single message for an active communication channel."""
 
-        class ChatResponse(ActionResponse):
-            action: ChatAction
+        class ChatResponse(ActionResponse[ChatAction]): ...
 
         channels_opened = game.players[self.name].channels_opened
         channels_left = game.rules.max_channels_per_game - channels_opened
