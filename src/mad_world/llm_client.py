@@ -8,7 +8,14 @@ localized change.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, cast, override
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Protocol,
+    cast,
+    override,
+    runtime_checkable,
+)
 
 import openai
 from pydantic import BaseModel
@@ -37,6 +44,7 @@ class LLMClientError(Exception):
     """Transport-level failure that prevented returning a completion."""
 
 
+@runtime_checkable
 class LLMClient(Protocol):
     async def complete(
         self,
@@ -46,14 +54,22 @@ class LLMClient(Protocol):
         params: LLMParams,
     ) -> Completion: ...
 
-    # A non-``async`` callable returning ``AsyncIterator[str]`` matches both
-    # async-generator implementations and the async-iteration call pattern.
     def stream(
         self,
         messages: list[dict[str, Any]],
         *,
         params: LLMParams,
-    ) -> AsyncIterator[str]: ...
+    ) -> AsyncIterator[str]:
+        """Yield text deltas.
+
+        Declared as a non-``async`` callable returning
+        ``AsyncIterator[str]``: async-generator implementations return
+        their iterator directly (no coroutine wrapper), so this matches
+        the ``async for`` call pattern regardless of implementation
+        style. The ``async def`` spelling prescribed by the issue does
+        not typecheck for async-generator implementations.
+        """
+        ...
 
 
 def llm_params_to_request_kwargs(params: LLMParams) -> dict[str, Any]:
@@ -109,6 +125,11 @@ class OpenAIClient(LLMClient):
         schema: str | None = None,
         params: LLMParams,
     ) -> Completion:
+        """Return a single completion.
+
+        ``schema`` is opaque and deliberately unused: structured output
+        remains prompt-embedded until the tool-calling migration.
+        """
         try:
             response: ChatCompletion = (
                 await self._async_openai.chat.completions.create(

@@ -53,11 +53,24 @@ def test_init_uses_env_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "from-env")
     client = OpenAIClient(model="m")
     assert client._model == "m"
+    assert client._async_openai.api_key == "from-env"
+    assert "api.openai.com" in str(client._async_openai.base_url)
 
 
-def test_is_llm_client() -> None:
-    client: LLMClient = make_client(AsyncMock())
-    assert isinstance(client, OpenAIClient)
+def test_init_explicit_config_overrides_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "from-env")
+    client = OpenAIClient(
+        model="m", api_key="explicit", base_url="https://gateway.example/v1"
+    )
+    assert client._async_openai.api_key == "explicit"
+    assert client._async_openai.base_url.host == "gateway.example"
+
+
+def test_implements_llm_client_protocol() -> None:
+    client = make_client(AsyncMock())
+    assert isinstance(client, LLMClient)
 
 
 @pytest.mark.asyncio
