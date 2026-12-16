@@ -4,9 +4,18 @@ Welcome to the `mad-world` repository. Please adhere to the following guidelines
 when working in this codebase.
 
 ## 1. Tooling and Workflow
-* **Package Manager:** `uv` is used for all dependency management and
-  environment isolation. Do not use `pip` or `venv` directly. Add dependencies
-  with `uv add` or `uv add --dev`.
+* **Execution Environment:** Prefer the nix environment when available. Do
+  **not** wrap commands with `uv run` inside it.
+  * If nix is available (e.g., the repository flake has been instantiated):
+    prefix all tool invocations with `nix develop -c` (e.g.,
+    `nix develop -c make check`, `nix develop -c pytest ...`).
+  * If nix is unavailable, fall back to `uv run` (e.g.,
+    `uv run make check`, `uv run pytest ...`).
+  * Never mix the two (e.g., `uv run` inside `nix develop`).
+* **Package Manager:** `uv` is used for all dependency management
+  (only outside the nix environment; do not use `pip` or `venv` directly).
+  Add dependencies with `uv add` or
+  `uv add --dev` when working under `uv run`.
 * **Task Runner:** A `Makefile` is provided for common operations.
   * Run `make check` and `make test` frequently to run Ruff (linting), Mypy
     (type checking), and Pytest (testing) against the current uncommitted
@@ -16,8 +25,8 @@ when working in this codebase.
     typechecking block because it isn't used at runtime) DO NOT REVERT IT unless
     you are making NEW changes that would require it.
 * **Pre-commit:** The project uses `pre-commit`. Hooks (like Mypy) are
-  configured to run locally via `uv` to share the same environment and
-  dependencies as the project.
+  configured to run locally through the same shared environment (nix if
+  available, else `uv`) to keep dependencies consistent with the project.
 
 ## 2. Code Style and Typing
 * **Strict Typing:** The project enforces strict Mypy checks. Ensure all new
