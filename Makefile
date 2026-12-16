@@ -26,7 +26,7 @@ lint:
 	$(RUN) ruff format --check .
 
 lint-sg:
-	$(RUN) sg scan --report-style medium
+	$(RUN) ast-grep scan --report-style medium
 
 typecheck:
 	$(RUN) ty check .
