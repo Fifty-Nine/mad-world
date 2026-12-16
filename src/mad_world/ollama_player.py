@@ -216,19 +216,31 @@ class GrandStrategy(BaseModel):
             "with your persona. Limit to a few sentences."
         ),
         examples=[
-            "I will prioritize a closed-economy approach, bidding moderately "
-            "and exclusively chaining `domestic-investment` to compound my GDP "
-            "without provoking my opponent.",
-            "I will establish early dominance by bidding aggressively and "
-            "alternating between `aggressive-extraction` for rapid GDP and "
-            "`proxy-subversion` to cripple my opponent's engine.",
-            "I will play a patient, resource-starvation game. I will bid high "
-            "to hoard Influence, waiting for my opponent to exhaust their "
-            "reserves before I strike with multiple operations in a "
-            "single turn.",
-            "I will focus on maintaining exact parity with my opponent. "
-            "I will only spend Influence to match their GDP gains, ensuring "
-            "the balance of power remains perfectly static.",
+            (
+                "I will prioritize a closed-economy approach, bidding "
+                "moderately "
+                "and exclusively chaining `domestic-investment` to compound my "
+                "GDP "
+                "without provoking my opponent."
+            ),
+            (
+                "I will establish early dominance by bidding aggressively and "
+                "alternating between `aggressive-extraction` for rapid GDP and "
+                "`proxy-subversion` to cripple my opponent's engine."
+            ),
+            (
+                "I will play a patient, resource-starvation game. I will bid "
+                "high "
+                "to hoard Influence, waiting for my opponent to exhaust their "
+                "reserves before I strike with multiple operations in a "
+                "single turn."
+            ),
+            (
+                "I will focus on maintaining exact parity with my opponent. "
+                "I will only spend Influence to match their GDP gains, "
+                "ensuring "
+                "the balance of power remains perfectly static."
+            ),
         ],
     )
     clock_management: str = Field(
@@ -238,20 +250,32 @@ class GrandStrategy(BaseModel):
             "persona. Limit to a few sentences."
         ),
         examples=[
-            "I am highly risk-averse. If the Doomsday Clock ever exceeds 18, "
-            "I will immediately halt all offensive operations and bid 0 or "
-            "purchase a `unilateral-drawdown` until it falls below 12.",
-            "I practice brinkmanship. I will intentionally push the Doomsday "
-            "Clock to 22-24 to terrify my opponent. I rely on their fear of "
-            "MAD to force them to waste their turns de-escalating while I "
-            "continue to build GDP.",
-            "I view the clock as a shared resource. I will calculate the "
-            "exact MAD threshold each round and will escalate up to the "
-            "absolute mathematical limit (e.g., 24) if it guarantees a GDP "
-            "lead, but I will never blind-guess.",
-            "I will ignore the clock early in the game to build an "
-            "insurmountable lead, but will aggressively pivot to `stand-down` "
-            "operations in Rounds 8-10 to ensure we survive to scoring.",
+            (
+                "I am highly risk-averse. If the Doomsday Clock ever exceeds "
+                "18, "
+                "I will immediately halt all offensive operations and bid 0 or "
+                "purchase a `unilateral-drawdown` until it falls below 12."
+            ),
+            (
+                "I practice brinkmanship. I will intentionally push the "
+                "Doomsday "
+                "Clock to 22-24 to terrify my opponent. I rely on their fear "
+                "of "
+                "MAD to force them to waste their turns de-escalating while I "
+                "continue to build GDP."
+            ),
+            (
+                "I view the clock as a shared resource. I will calculate the "
+                "exact MAD threshold each round and will escalate up to the "
+                "absolute mathematical limit (e.g., 24) if it guarantees a GDP "
+                "lead, but I will never blind-guess."
+            ),
+            (
+                "I will ignore the clock early in the game to build an "
+                "insurmountable lead, but will aggressively pivot to "
+                "`stand-down` "
+                "operations in Rounds 8-10 to ensure we survive to scoring."
+            ),
         ],
     )
     contingency_plan: str = Field(
@@ -261,19 +285,31 @@ class GrandStrategy(BaseModel):
             "sentences."
         ),
         examples=[
-            "If trailing by more than 5 GDP, I will immediately pivot to "
-            "maximum aggression, spending all available Influence on "
-            "`proxy-subversion` to drag them down to my level.",
-            "If I fall behind, I will accept the temporary deficit and use "
-            "`stand-down` to rapidly rebuild my Influence pool, preparing for "
-            "a massive economic surge in the final rounds.",
-            "If I am losing the economic war, I will hold the world hostage. "
-            "I will intentionally spike the Doomsday Clock to force my "
-            "opponent to spend their Influence on de-escalation instead of "
-            "GDP growth.",
-            "If the GDP gap exceeds 10 points in the late game and recovery "
-            "is mathematically impossible, I will prioritize a `first-strike` "
-            "to end the game on my terms rather than accept defeat.",
+            (
+                "If trailing by more than 5 GDP, I will immediately pivot to "
+                "maximum aggression, spending all available Influence on "
+                "`proxy-subversion` to drag them down to my level."
+            ),
+            (
+                "If I fall behind, I will accept the temporary deficit and use "
+                "`stand-down` to rapidly rebuild my Influence pool, preparing "
+                "for "
+                "a massive economic surge in the final rounds."
+            ),
+            (
+                "If I am losing the economic war, I will hold the world "
+                "hostage. "
+                "I will intentionally spike the Doomsday Clock to force my "
+                "opponent to spend their Influence on de-escalation instead of "
+                "GDP growth."
+            ),
+            (
+                "If the GDP gap exceeds 10 points in the late game and "
+                "recovery "
+                "is mathematically impossible, I will prioritize a "
+                "`first-strike` "
+                "to end the game on my terms rather than accept defeat."
+            ),
         ],
     )
 
@@ -330,8 +366,11 @@ class BiddingResponse(ActionResponse):
         ),
         examples=[
             "3 points behind my opponent; I must act to close the gap",
-            "10 points ahead of my opponent; further advancement might back "
-            "them into a corner...",
+            (
+                "10 points ahead of my opponent; further advancement might "
+                "back "
+                "them into a corner..."
+            ),
         ],
     )
     persona_alignment: str = Field(
@@ -365,8 +404,11 @@ class OperationsResponse(ActionResponse):
         ),
         examples=[
             "3 points behind my opponent; I must act to close the gap",
-            "10 points ahead of my opponent; further advancement might back "
-            "them into a corner...",
+            (
+                "10 points ahead of my opponent; further advancement might "
+                "back "
+                "them into a corner..."
+            ),
         ],
     )
     persona_alignment: str = Field(
@@ -384,11 +426,16 @@ class OperationsResponse(ActionResponse):
         ),
         examples=[
             "0",
-            "My influence is 13. I could afford conventional-offensive or "
-            "unilateral-drawdown.",
+            (
+                "My influence is 13. I could afford conventional-offensive or "
+                "unilateral-drawdown."
+            ),
             "My influence is 3.",
-            "My influence is 18, but I am clock-constrained. My best available "
-            "option is unilateral-drawdown.",
+            (
+                "My influence is 18, but I am clock-constrained. My best "
+                "available "
+                "option is unilateral-drawdown."
+            ),
         ],
     )
     tactical_plan: str = Field(
