@@ -36,7 +36,7 @@ class BaseCard(BaseModel, ABC):
     """The common base type for all cards in the game."""
 
     # Read-only discriminator: subclasses must define card_kind as a plain
-    # class attribute narrowed to their own Literal kind.
+    # class attribute, optionally narrowed to a Literal of their own kind.
     @property
     def card_kind(self) -> str:
         raise NotImplementedError
