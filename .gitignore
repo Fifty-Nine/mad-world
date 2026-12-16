@@ -12,3 +12,4 @@ logs*/
 .coverage
 .vscode/
 plan-docs/
+.direnv/
