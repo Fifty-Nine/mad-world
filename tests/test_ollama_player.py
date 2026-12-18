@@ -318,8 +318,7 @@ async def test_retry_action_success(
         def validate_semantics(self, game: GameState, player_name: str) -> None:
             pass
 
-    class DummyResponse(ActionResponse):
-        action: DummyAction
+    class DummyResponse(ActionResponse[DummyAction]): ...
 
     test_player.client.chat.return_value.message.content = json.dumps(
         {"chain_of_thought": ["thought"], "action": {}}
@@ -343,8 +342,7 @@ async def test_retry_action_validation_error(
         def validate_semantics(self, game: GameState, player_name: str) -> None:
             pass
 
-    class DummyResponse(ActionResponse):
-        action: DummyAction
+    class DummyResponse(ActionResponse[DummyAction]): ...
 
     # Missing required 'action' field triggers ValidationError
     test_player.client.chat.return_value.message.content = json.dumps(
@@ -374,8 +372,7 @@ async def test_retry_action_semantic_error(
         def validate_semantics(self, game: GameState, player_name: str) -> None:
             raise InvalidActionError("Test semantics failed")  # noqa: TRY003
 
-    class DummyResponse(ActionResponse):
-        action: DummyAction
+    class DummyResponse(ActionResponse[DummyAction]): ...
 
     test_player.client.chat.return_value.message.content = json.dumps(
         {"chain_of_thought": ["thought"], "action": {}}
