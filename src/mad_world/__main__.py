@@ -228,7 +228,7 @@ def main() -> None:
         help="Whether to pause before advancing each game phase.",
     )
     args = parser.parse_args()
-    instantiated_args = parser.instantiate_classes(args)
+    instantiated_args = parser.instantiate(args)
     run_game(**instantiated_args.as_dict())
 
 

@@ -361,12 +361,54 @@ def test_run_game_custom(mock_amain: AsyncMock, tmp_path: Path) -> None:
 def test_cli_parsing(tmp_path: Path) -> None:
     argv = [
         "mad_world",
-        "--alpha.kind",
-        "human",
+        "--alpha",
+        (
+            '{"class_path": "mad_world.config.HumanPlayerConfig",'
+            ' "init_args": {"name": "HumAlpha"},'
+            ' "prior_init_args": "discard"}'
+        ),
+        "--omega",
+        (
+            '{"class_path": "mad_world.config.TrivialPlayerConfig",'
+            ' "init_args": {"name": "TrivOmega", "bot_name": "Pacifist"},'
+            ' "prior_init_args": "discard"}'
+        ),
+        "--log_dir",
+        str(tmp_path),
+    ]
+    with (
+        patch("mad_world.__main__.amain", new_callable=AsyncMock) as mock_amain,
+        patch("sys.argv", argv),
+    ):
+        main()
+        assert mock_amain.called
+        kwargs = mock_amain.call_args.kwargs
+        alpha = kwargs["alpha_config"]
+        omega = kwargs["omega_config"]
+
+        assert isinstance(alpha, HumanPlayerConfig)
+        assert alpha.name == "HumAlpha"
+        assert isinstance(omega, TrivialPlayerConfig)
+        assert omega.name == "TrivOmega"
+        assert omega.bot_name == "Pacifist"
+
+
+@pytest.mark.xfail(
+    reason=(
+        "jsonargparse < 5.0 retains prior init_args when switching class_path"
+        " via bare class name"
+    )
+)
+@pytest.mark.filterwarnings("ignore:Changing class_path")
+def test_cli_parsing_terse(tmp_path: Path) -> None:
+    argv = [
+        "mad_world",
+        "--alpha",
+        "HumanPlayerConfig",
         "--alpha.name",
         "HumAlpha",
-        "--omega.kind",
-        "trivial",
+        "--omega",
+        "TrivialPlayerConfig",
         "--omega.name",
         "TrivOmega",
         "--omega.bot_name",
@@ -497,12 +539,12 @@ def test_cli_parsing_no_user_options(
 def test_cli_parsing_invalid() -> None:
     argv_1 = [
         "mad_world",
-        "--alpha.kind",
-        "human",
-        "--alpha.name",
-        "HumAlpha",
-        "--alpha.model",
-        "gemma3:12b",
+        "--alpha",
+        (
+            '{"class_path": "mad_world.config.HumanPlayerConfig",'
+            ' "init_args": {"name": "HumAlpha", "model": "gemma3:12b"},'
+            ' "prior_init_args": "discard"}'
+        ),
     ]
     with (
         patch("sys.argv", argv_1),
