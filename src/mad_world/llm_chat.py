@@ -118,7 +118,10 @@ async def stream_response(
             click.echo()
             in_reasoning = is_reasoning
         if in_reasoning:
-            click.secho(delta.text, nl=False, dim=True)
+            # ``dim=True`` alone is unreliable under multiplexers like zellij,
+            # which may drop the SGR faint attribute; an explicit dark color
+            # and italic survive and carry the contrast instead.
+            click.secho(delta.text, fg="bright_black", italic=True, nl=False)
         else:
             click.echo(delta.text, nl=False)
             full_response += delta.text
