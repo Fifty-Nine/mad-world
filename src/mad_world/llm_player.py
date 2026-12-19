@@ -1,4 +1,4 @@
-"""Ollama player implementation for Mad World."""
+"""LLM player implementation for Mad World."""
 
 from __future__ import annotations
 
@@ -518,7 +518,7 @@ def create_crisis_response[T: BaseAction](
     )
 
 
-class OllamaPlayer(GamePlayer):
+class LLMPlayer(GamePlayer):
     def __init__(
         self,
         config: LLMPlayerConfig,
@@ -879,12 +879,12 @@ class OllamaPlayer(GamePlayer):
         result += f"Escalation budget: {budget}\nPlayers:\n"
 
         result += "\n".join(
-            OllamaPlayer.format_player_state(p) for p in game.players.values()
+            LLMPlayer.format_player_state(p) for p in game.players.values()
         )
 
         result += "\n\n"
-        result += OllamaPlayer.format_mandates(game.players[self.name])
-        result += OllamaPlayer.format_event_log(game.recent_events())
+        result += LLMPlayer.format_mandates(game.players[self.name])
+        result += LLMPlayer.format_event_log(game.recent_events())
         return result
 
     def doomsday_warning(self, game: GameState) -> str:

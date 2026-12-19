@@ -29,14 +29,14 @@ from mad_world.events import (
     PlayerActor,
     SystemActor,
 )
-from mad_world.mandates import PacifistUtopiaMandate
-from mad_world.ollama_player import (
+from mad_world.llm_player import (
     ActionResponse,
     GrandStrategy,
-    OllamaPlayer,
+    LLMPlayer,
     PlayerArchetype,
     create_persona_schema,
 )
+from mad_world.mandates import PacifistUtopiaMandate
 from tests.conftest import TrivialMandate
 
 if TYPE_CHECKING:
@@ -50,7 +50,7 @@ def mock_logger() -> logging.Logger:
 
 def test_format_mandates_empty() -> None:
     player = PlayerState(name="Alpha", gdp=42, influence=3, mandates=[])
-    formatted = OllamaPlayer.format_mandates(player)
+    formatted = LLMPlayer.format_mandates(player)
     assert formatted == ""
 
 
@@ -58,7 +58,7 @@ def test_format_mandates_non_empty() -> None:
     player = PlayerState(
         name="Alpha", gdp=42, influence=3, mandates=[TrivialMandate()]
     )
-    formatted = OllamaPlayer.format_mandates(player)
+    formatted = LLMPlayer.format_mandates(player)
     assert "Your Secret Mandates:\n" in formatted
     assert (
         "- Trivial Mandate Title: Trivial Mandate Description.\n" in formatted
@@ -81,10 +81,10 @@ def player_config() -> LLMPlayerConfig:
     )
 
 
-def test_ollama_player_init(
+def test_llm_player_init(
     player_config: LLMPlayerConfig, mock_logger: Any
 ) -> None:
-    player = OllamaPlayer(
+    player = LLMPlayer(
         config=player_config,
         opponent_name="Omega",
         logger=mock_logger,
@@ -103,7 +103,7 @@ def test_ollama_player_init(
 
 @pytest.fixture
 def test_player(player_config: LLMPlayerConfig, mock_logger: Any) -> Any:
-    player = OllamaPlayer(
+    player = LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
         logger=mock_logger,
@@ -228,7 +228,7 @@ async def test_start_game_elaborates_persona_if_needed(
     tmp_path: Any,
     stable_rules: GameRules,
 ) -> None:
-    player = OllamaPlayer(
+    player = LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
         log_dir=None,
@@ -269,7 +269,7 @@ async def test_start_game(
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
 
-    player = OllamaPlayer(
+    player = LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
         log_dir=log_dir,
@@ -302,7 +302,7 @@ async def test_start_game(
     assert schemas_file.exists()
 
     # Test start_game without log_base
-    player_no_log = OllamaPlayer(
+    player_no_log = LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
         log_dir=None,
