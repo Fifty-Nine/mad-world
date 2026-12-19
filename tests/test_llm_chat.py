@@ -497,6 +497,21 @@ def test_load_settings_bad_json(tmp_path: Path) -> None:
     assert model is None
 
 
+def test_load_settings_not_an_object(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Test load_settings with a JSON value that is not an object."""
+    settings_file = tmp_path / "list.json"
+    settings_file.write_text("[]")
+    _params, model = llm_chat.load_settings(settings_file)
+    assert _params == LLMParams()
+    assert model is None
+
+    captured = capsys.readouterr()
+    assert "must contain a JSON object" in captured.err
+
+
 def test_load_settings_is_a_dir(tmp_path: Path) -> None:
     settings_file = tmp_path / "dir"
     settings_file.mkdir()

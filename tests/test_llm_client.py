@@ -354,6 +354,13 @@ async def test_stream_yields_reasoning_deltas() -> None:
                     )
                 ]
             )
+            yield SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content="both", **{field: "m"})
+                    )
+                ]
+            )
 
         create_mock.return_value = _fake_chunks()
         deltas = [
@@ -367,6 +374,8 @@ async def test_stream_yields_reasoning_deltas() -> None:
         assert deltas == [
             ReasoningDelta(text="thinking"),
             TextDelta(text="answer"),
+            TextDelta(text="both"),
+            ReasoningDelta(text="m"),
         ]
 
     await _run("reasoning_content")

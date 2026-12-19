@@ -174,7 +174,9 @@ def prompt_loop(
     click.echo("\n")
 
 
-def load_settings_from_file(settings_path: Path) -> tuple[LLMParams, str]:
+def load_settings_from_file(
+    settings_path: Path,
+) -> tuple[LLMParams, str | None]:
     with settings_path.open("rt", encoding="utf-8") as f:
         settings_data = json.load(f)
 
@@ -204,6 +206,9 @@ def load_settings(settings_path: Path) -> tuple[LLMParams, str | None]:
 
     except IsADirectoryError:
         warn(f"{settings_path} is a directory.")
+
+    except AttributeError:
+        warn(f"Settings file {settings_path} must contain a JSON object.")
 
     except (json.JSONDecodeError, ValidationError) as e:
         warn(f"Failed to load settings: {e}")
