@@ -10,7 +10,7 @@ Use this skill to run a structured review-and-remediation loop over local reposi
 ## Workflow Overview
 
 1. **Validate locally first**: Ensure the working tree is clean, changes are committed on the feature branch, and `make check` and `make test` pass (the pytest configuration fails below 100% coverage) before invoking the reviewer.
-2. **Select the reviewer model from `PI_MODEL`** (see pitfall 7): use `ollama-cloud/glm-5.4` when `PI_MODEL` starts with `google`, else `google-flex/gemini-4-hydrogen`. The launch snippet (step 4) implements the fallback to the alternate model in a fresh session on timeout/capacity failure.
+2. **Select the reviewer model from `PI_MODEL`** (see pitfall 7): use `ollama-cloud/glm-5.4` when `PI_MODEL` starts with `google`, else `google-flex/gemini-4-hydrogen`. The launch snippet in "Launching `pi` Safely (Structural Guardrails)" implements the fallback to the alternate model in a fresh session on timeout/capacity failure.
 3. **Round 1 — Initial review**:
    - Export the full branch commit log and diff (`git log --stat -p main..HEAD`) to a temporary file.
    - Derive a sanitized session slug (`slug=$(git branch --show-current | tr -cs 'A-Za-z0-9._-' '-')`; `--session-id` permits only `[A-Za-z0-9._-]`, so slashes in branch names like `fix/foo` must be replaced).
@@ -142,16 +142,6 @@ itself that model.
   followed by a retry with the alternate model if `systemd-run`/`pi` exits
   non-zero). This selection and fallback logic is already implemented in the
   launch snippet under "Launching `pi` Safely (Structural Guardrails)" above.
-- When falling back after a failed attempt, do **not** resume a possibly
-  truncated session: start a fresh session ID (e.g., increment `-v1` to
-  `-v1b`) per pitfall 4, and continue using that session ID for the
-  confirmation rounds (see above).
-
-The canonical launch snippet under "Launching `pi` Safely" above already
-embodies this: it derives `reviewer_model` from `PI_MODEL` via a `case` check
-and retries with `alternate_model` in a fresh session when `systemd-run`/`pi`
-exits non-zero.
-
 - When falling back after a failed attempt, do **not** resume a possibly
   truncated session: start a fresh session ID (e.g., increment `-v1` to
   `-v1b`) per pitfall 4, and continue using that session ID for the
