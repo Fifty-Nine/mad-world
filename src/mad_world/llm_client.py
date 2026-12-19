@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import TYPE_CHECKING, Any, Protocol
 
 import openai
@@ -83,9 +84,11 @@ class OpenAIClient:
         base_url: str | None = None,
         api_key: str | None = None,
     ) -> None:
+        self._session_id = str(uuid.uuid4())
         self._client = openai.AsyncOpenAI(
             base_url=base_url,
             api_key=api_key,
+            default_headers={"X-Session-Id": self._session_id},
         )
 
     async def complete(

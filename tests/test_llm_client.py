@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -81,13 +82,36 @@ def test_openai_client_init_defaults_and_explicit() -> None:
     with patch("mad_world.llm_client.openai.AsyncOpenAI") as mock_cls:
         client: LLMClient = OpenAIClient()
         assert isinstance(client, OpenAIClient)
-        mock_cls.assert_called_once_with(base_url=None, api_key=None)
+        mock_cls.assert_called_once()
+        assert mock_cls.call_args.kwargs["base_url"] is None
+        assert mock_cls.call_args.kwargs["api_key"] is None
+        session_id = mock_cls.call_args.kwargs["default_headers"][
+            "X-Session-Id"
+        ]
+        assert uuid.UUID(session_id).version == 4
 
     with patch("mad_world.llm_client.openai.AsyncOpenAI") as mock_cls:
         OpenAIClient(base_url="https://gw.test/v1", api_key="secret")
-        mock_cls.assert_called_once_with(
-            base_url="https://gw.test/v1", api_key="secret"
-        )
+        mock_cls.assert_called_once()
+        assert mock_cls.call_args.kwargs["base_url"] == "https://gw.test/v1"
+        assert mock_cls.call_args.kwargs["api_key"] == "secret"
+        session_id = mock_cls.call_args.kwargs["default_headers"][
+            "X-Session-Id"
+        ]
+        assert uuid.UUID(session_id).version == 4
+
+
+def test_openai_client_generates_unique_session_id_per_instance() -> None:
+    with patch("mad_world.llm_client.openai.AsyncOpenAI") as mock_cls:
+        OpenAIClient()
+        first_session_id = mock_cls.call_args.kwargs["default_headers"][
+            "X-Session-Id"
+        ]
+        OpenAIClient()
+        second_session_id = mock_cls.call_args.kwargs["default_headers"][
+            "X-Session-Id"
+        ]
+    assert first_session_id != second_session_id
 
 
 @pytest.mark.asyncio
