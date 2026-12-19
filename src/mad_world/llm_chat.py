@@ -135,12 +135,14 @@ async def prompt_loop(
     messages: list[dict[str, Any]],
     llm_params: LLMParams,
 ) -> None:
-    user_input = session.prompt(
-        [("class:user", "User > ")],
-        style=style,
-        completer=WordCompleter(list(slash_commands.commands.keys())),
-        complete_while_typing=False,
-        enable_history_search=True,
+    user_input = (
+        await session.prompt_async(
+            [("class:user", "User > ")],
+            style=style,
+            completer=WordCompleter(list(slash_commands.commands.keys())),
+            complete_while_typing=False,
+            enable_history_search=True,
+        )
     ).strip()
 
     if user_input and not process_slash_command(user_input):

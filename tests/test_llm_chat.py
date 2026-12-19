@@ -194,7 +194,7 @@ def test_process_slash_command_quit() -> None:
 def test_prompt_loop_empty_input() -> None:
     """Test prompt_loop with empty input."""
     session_mock = MagicMock()
-    session_mock.prompt.return_value = "  "
+    session_mock.prompt_async = AsyncMock(return_value="  ")
     client = FakeStreamClient()
     messages: list[dict[str, str]] = []
 
@@ -206,7 +206,7 @@ def test_prompt_loop_empty_input() -> None:
 def test_prompt_loop_slash_command() -> None:
     """Test prompt_loop with slash command."""
     session_mock = MagicMock()
-    session_mock.prompt.return_value = "/help"
+    session_mock.prompt_async = AsyncMock(return_value="/help")
     client = FakeStreamClient()
     messages: list[dict[str, str]] = []
 
@@ -224,7 +224,7 @@ def test_prompt_loop_system_message(
 ) -> None:
     """Test prompt_loop with a pending system message."""
     session_mock = MagicMock()
-    session_mock.prompt.return_value = "Hello"
+    session_mock.prompt_async = AsyncMock(return_value="Hello")
     client = FakeStreamClient(deltas=[TextDelta(text="Hi there!")])
     messages: list[dict[str, Any]] = []
 
@@ -254,7 +254,7 @@ def test_prompt_loop_valid_input(
 ) -> None:
     """Test prompt_loop with valid input."""
     session_mock = MagicMock()
-    session_mock.prompt.return_value = "Hello"
+    session_mock.prompt_async = AsyncMock(return_value="Hello")
     client = FakeStreamClient(
         deltas=[TextDelta(text="Hi "), TextDelta(text="there!")]
     )
@@ -444,7 +444,7 @@ def test_prompt_loop_client_error(
 ) -> None:
     """Test prompt_loop when LLMClientError is raised."""
     session_mock = MagicMock(spec=PromptSession)
-    session_mock.prompt.return_value = "Hello"
+    session_mock.prompt_async = AsyncMock(return_value="Hello")
 
     # Case 1: Exception raised immediately
     client = FakeStreamClient(exc=LLMClientError("err1"))
@@ -478,7 +478,7 @@ def test_prompt_loop_reasoning_deltas(
 ) -> None:
     """Test prompt_loop renders reasoning deltas distinctly."""
     session_mock = MagicMock()
-    session_mock.prompt.return_value = "Hello"
+    session_mock.prompt_async = AsyncMock(return_value="Hello")
     client = FakeStreamClient(
         deltas=[
             ReasoningDelta(text="pondering"),
@@ -632,7 +632,7 @@ def test_run_chat_reuses_event_loop_across_turns(
         def __init__(self, **kwargs: Any) -> None:
             self.turns = iter(["turn one", "turn two"])
 
-        def prompt(self, *args: Any, **kwargs: Any) -> str:
+        async def prompt_async(self, *args: Any, **kwargs: Any) -> str:
             try:
                 return next(self.turns)
             except StopIteration:
