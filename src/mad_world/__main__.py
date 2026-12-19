@@ -25,6 +25,7 @@ from mad_world.config import (
 from mad_world.core import GameState, format_results, game_loop
 from mad_world.hooks import GameLoopCallback, GameLoopHook
 from mad_world.human_player import HumanPlayer
+from mad_world.llm_client import OpenAIClient
 from mad_world.llm_player import LLMPlayer
 from mad_world.personas import random_persona
 from mad_world.rules import GameRules
@@ -123,6 +124,7 @@ def get_player(
         opponent_name=opponent_name,
         log_dir=log_dir,
         compression_threshold=0.75,
+        client=OpenAIClient(),
         logger=logger,
     )
 

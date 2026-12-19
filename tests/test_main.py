@@ -129,7 +129,8 @@ def test_setup_logging(tmp_path: Path) -> None:
     assert log_file.exists()
 
 
-def test_get_player(tmp_path: Path) -> None:
+def test_get_player(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
 
