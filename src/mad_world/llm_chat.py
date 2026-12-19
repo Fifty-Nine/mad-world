@@ -272,18 +272,18 @@ def run_chat(
         history=FileHistory(str(history_path)),
     )
 
-    # One event loop drives all turns so the transport's connection pool
-    # is never reused against a closed loop.
-    loop = asyncio.new_event_loop()
+    # One asyncio.Runner drives all turns on a single event loop, keeping
+    # the transport's connection pool bound to a live loop.
+    runner = asyncio.Runner()
     try:
         while True:
-            loop.run_until_complete(
+            runner.run(
                 prompt_loop(session, client, final_model, messages, llm_params)
             )
     except QuitProgram as qp:
         return qp.rc
     finally:
-        loop.close()
+        runner.close()
 
 
 @click.command()
@@ -373,8 +373,6 @@ def main(
                 gm_prompt=gm_prompt,
             )
         )
-    except QuitProgram as qp:
-        sys.exit(qp.rc)
     except (KeyboardInterrupt, EOFError):
         click.echo()
         sys.exit(0)

@@ -36,6 +36,17 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 
+def run_prompt_loop_test(
+    session: Any,
+    client: Any,
+    model: str,
+    messages: list[dict[str, Any]],
+    llm_params: LLMParams,
+) -> None:
+    """Drive one prompt_loop turn to completion in a fresh event loop."""
+    asyncio.run(prompt_loop(session, client, model, messages, llm_params))
+
+
 class FakeStreamClient:
     """Minimal LLMClient returning canned stream deltas for tests."""
 
@@ -187,9 +198,7 @@ def test_prompt_loop_empty_input() -> None:
     client = FakeStreamClient()
     messages: list[dict[str, str]] = []
 
-    asyncio.run(
-        prompt_loop(session_mock, client, "model", messages, LLMParams())
-    )
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
     assert not messages
     assert client.calls == []
 
@@ -202,8 +211,8 @@ def test_prompt_loop_slash_command() -> None:
     messages: list[dict[str, str]] = []
 
     with patch("mad_world.llm_chat.process_slash_command", return_value=True):
-        asyncio.run(
-            prompt_loop(session_mock, client, "model", messages, LLMParams())
+        run_prompt_loop_test(
+            session_mock, client, "model", messages, LLMParams()
         )
 
     assert not messages
@@ -224,8 +233,8 @@ def test_prompt_loop_system_message(
     llm_chat.pending_system_messages.append("You are a helpful assistant.")
 
     try:
-        asyncio.run(
-            prompt_loop(session_mock, client, "model", messages, LLMParams())
+        run_prompt_loop_test(
+            session_mock, client, "model", messages, LLMParams()
         )
     finally:
         llm_chat.pending_system_messages = old_pending
@@ -251,9 +260,7 @@ def test_prompt_loop_valid_input(
     )
     messages: list[dict[str, str]] = []
 
-    asyncio.run(
-        prompt_loop(session_mock, client, "model", messages, LLMParams())
-    )
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
 
     assert len(messages) == 2
     assert messages[0] == {"role": "user", "content": "Hello"}
@@ -396,14 +403,14 @@ def test_main_success(tmp_path: Path) -> None:
         )
 
 
-def test_main_quit_program(tmp_path: Path) -> None:
-    """Test main handling QuitProgram."""
+def test_main_exit_code(tmp_path: Path) -> None:
+    """Test main propagating run_chat's exit code."""
     log_file = tmp_path / "log.json.gz"
     with gzip.open(log_file, "wt") as f:
         json.dump([], f)
 
     runner = CliRunner()
-    with patch("mad_world.llm_chat.run_chat", side_effect=QuitProgram(42)):
+    with patch("mad_world.llm_chat.run_chat", return_value=42):
         result = runner.invoke(main, [str(log_file)])
         assert result.exit_code == 42
 
@@ -443,9 +450,7 @@ def test_prompt_loop_client_error(
     client = FakeStreamClient(exc=LLMClientError("err1"))
     messages: list[dict[str, Any]] = []
 
-    asyncio.run(
-        prompt_loop(session_mock, client, "model", messages, LLMParams())
-    )
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
 
     captured = capsys.readouterr()
     assert "Failed to communicate with the LLM: err1" in captured.err
@@ -459,9 +464,7 @@ def test_prompt_loop_client_error(
     )
     messages.clear()
 
-    asyncio.run(
-        prompt_loop(session_mock, client, "model", messages, LLMParams())
-    )
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
 
     captured = capsys.readouterr()
     assert "Partial " in captured.out
@@ -486,9 +489,7 @@ def test_prompt_loop_reasoning_deltas(
     )
     messages: list[dict[str, str]] = []
 
-    asyncio.run(
-        prompt_loop(session_mock, client, "model", messages, LLMParams())
-    )
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
 
     assert messages[1] == {"role": "assistant", "content": "answer!"}
 
@@ -597,6 +598,55 @@ def test_run_chat_derive_settings_path_no_gz(tmp_path: Path) -> None:
         ),
     ):
         assert run_chat(log_file) == 0
+
+
+def test_run_chat_reuses_event_loop_across_turns(
+    tmp_path: Path,
+) -> None:
+    """Test run_chat drives all turns on one event loop."""
+    log_file = tmp_path / "log.json.gz"
+    with gzip.open(log_file, "wt") as f:
+        json.dump([{"role": "user", "content": "hi"}], f)
+
+    loops: list[asyncio.AbstractEventLoop] = []
+
+    class LoopRecordingClient:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        def stream(
+            self,
+            model: str,
+            messages: list[dict[str, Any]],
+            *,
+            params: LLMParams,
+        ) -> AsyncIterator[TextDelta | ReasoningDelta]:
+            loops.append(asyncio.get_running_loop())
+
+            async def agen() -> AsyncIterator[TextDelta | ReasoningDelta]:
+                yield TextDelta(text="OK")
+
+            return agen()
+
+    class FixedTurnSession:
+        def __init__(self, **kwargs: Any) -> None:
+            self.turns = iter(["turn one", "turn two"])
+
+        def prompt(self, *args: Any, **kwargs: Any) -> str:
+            try:
+                return next(self.turns)
+            except StopIteration:
+                raise EOFError from None
+
+    with (
+        patch("mad_world.llm_chat.OpenAIClient", LoopRecordingClient),
+        patch("mad_world.llm_chat.PromptSession", FixedTurnSession),
+        pytest.raises(EOFError),
+    ):
+        run_chat(log_file, api_key="test-key", base_url="http://y/v1")
+
+    assert len(loops) == 2
+    assert loops[0] is loops[1]
 
 
 def test_run_chat_explicit_settings(tmp_path: Path) -> None:
