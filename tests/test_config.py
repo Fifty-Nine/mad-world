@@ -114,18 +114,51 @@ def test_resolve_connection_precedence(
     )
 
 
+@pytest.mark.parametrize(
+    ("explicit", "env", "expected"),
+    [
+        (
+            ("", ""),
+            {
+                "MAD_WORLD_BASE_URL": "https://mw.test/v1",
+                "MAD_WORLD_API_KEY": "mw-key",
+                "OPENAI_BASE_URL": "https://openai.test/v1",
+                "OPENAI_API_KEY": "openai-key",
+            },
+            ("https://mw.test/v1", "mw-key"),
+        ),
+        (
+            ("https://explicit.test/v1", "explicit-key"),
+            {
+                "MAD_WORLD_BASE_URL": "",
+                "MAD_WORLD_API_KEY": "",
+                "OPENAI_BASE_URL": "https://openai.test/v1",
+                "OPENAI_API_KEY": "openai-key",
+            },
+            ("https://explicit.test/v1", "explicit-key"),
+        ),
+        (
+            ("", ""),
+            {
+                "MAD_WORLD_BASE_URL": "",
+                "MAD_WORLD_API_KEY": "",
+                "OPENAI_BASE_URL": "https://openai.test/v1",
+                "OPENAI_API_KEY": "openai-key",
+            },
+            ("https://openai.test/v1", "openai-key"),
+        ),
+    ],
+)
 def test_resolve_connection_treats_empty_values_as_unset(
     monkeypatch: pytest.MonkeyPatch,
+    explicit: tuple[str, str],
+    env: dict[str, str],
+    expected: tuple[str, str],
 ) -> None:
-    monkeypatch.setenv("MAD_WORLD_BASE_URL", "")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://openai.test/v1")
-    monkeypatch.setenv("MAD_WORLD_API_KEY", "")
-    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
+    for var, value in env.items():
+        monkeypatch.setenv(var, value)
 
-    assert resolve_connection("", "") == (
-        "https://openai.test/v1",
-        "openai-key",
-    )
+    assert resolve_connection(*explicit) == expected
 
 
 def test_human_player_config_summary(human_config: HumanPlayerConfig) -> None:
