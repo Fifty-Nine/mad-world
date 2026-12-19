@@ -187,6 +187,19 @@ async def test_complete_handles_missing_content_and_usage() -> None:
 
 
 @pytest.mark.asyncio
+async def test_complete_raises_on_empty_choices() -> None:
+    client, create_mock = _make_client_with_mock()
+    create_mock.return_value = SimpleNamespace(choices=[], usage=None)
+
+    with pytest.raises(LLMClientError, match="no choices"):
+        await client.complete(
+            "gpt-test",
+            [{"role": "user", "content": "hi"}],
+            params=LLMParams(),
+        )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("exc", _transport_exceptions())
 async def test_complete_translates_openai_errors(exc: Exception) -> None:
     client, create_mock = _make_client_with_mock()

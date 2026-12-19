@@ -56,7 +56,7 @@ class LLMClient(Protocol):
 
 
 def params_to_openai_kwargs(params: LLMParams) -> dict[str, Any]:
-    """Translate ``LLMParams`` fields to OpenAI chat-completion kwargs."""
+    """Translate applicable ``LLMParams`` fields to OpenAI request kwargs."""
     return {
         "temperature": params.temperature,
         "max_completion_tokens": params.token_limit,
@@ -114,6 +114,10 @@ class OpenAIClient:
         except _TRANSPORT_ERRORS as e:
             msg = f"LLM completion request failed for model {model!r}"
             raise LLMClientError(msg) from e
+
+        if not response.choices:
+            msg = f"LLM completion returned no choices for model {model!r}"
+            raise LLMClientError(msg)
 
         choice = response.choices[0]
         usage = response.usage
