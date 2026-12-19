@@ -193,7 +193,7 @@ def test_process_slash_command_quit() -> None:
 
 def test_prompt_loop_empty_input() -> None:
     """Test prompt_loop with empty input."""
-    session_mock = MagicMock()
+    session_mock = MagicMock(spec=PromptSession)
     session_mock.prompt_async = AsyncMock(return_value="  ")
     client = FakeStreamClient()
     messages: list[dict[str, str]] = []
@@ -205,7 +205,7 @@ def test_prompt_loop_empty_input() -> None:
 
 def test_prompt_loop_slash_command() -> None:
     """Test prompt_loop with slash command."""
-    session_mock = MagicMock()
+    session_mock = MagicMock(spec=PromptSession)
     session_mock.prompt_async = AsyncMock(return_value="/help")
     client = FakeStreamClient()
     messages: list[dict[str, str]] = []
@@ -223,7 +223,7 @@ def test_prompt_loop_system_message(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Test prompt_loop with a pending system message."""
-    session_mock = MagicMock()
+    session_mock = MagicMock(spec=PromptSession)
     session_mock.prompt_async = AsyncMock(return_value="Hello")
     client = FakeStreamClient(deltas=[TextDelta(text="Hi there!")])
     messages: list[dict[str, Any]] = []
@@ -253,7 +253,7 @@ def test_prompt_loop_valid_input(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Test prompt_loop with valid input."""
-    session_mock = MagicMock()
+    session_mock = MagicMock(spec=PromptSession)
     session_mock.prompt_async = AsyncMock(return_value="Hello")
     client = FakeStreamClient(
         deltas=[TextDelta(text="Hi "), TextDelta(text="there!")]
@@ -477,7 +477,7 @@ def test_prompt_loop_reasoning_deltas(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Test prompt_loop renders reasoning deltas distinctly."""
-    session_mock = MagicMock()
+    session_mock = MagicMock(spec=PromptSession)
     session_mock.prompt_async = AsyncMock(return_value="Hello")
     client = FakeStreamClient(
         deltas=[
