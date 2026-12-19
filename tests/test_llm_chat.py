@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
@@ -186,7 +187,9 @@ def test_prompt_loop_empty_input() -> None:
     client = FakeStreamClient()
     messages: list[dict[str, str]] = []
 
-    prompt_loop(session_mock, client, "model", messages, LLMParams())
+    asyncio.run(
+        prompt_loop(session_mock, client, "model", messages, LLMParams())
+    )
     assert not messages
     assert client.calls == []
 
@@ -199,7 +202,9 @@ def test_prompt_loop_slash_command() -> None:
     messages: list[dict[str, str]] = []
 
     with patch("mad_world.llm_chat.process_slash_command", return_value=True):
-        prompt_loop(session_mock, client, "model", messages, LLMParams())
+        asyncio.run(
+            prompt_loop(session_mock, client, "model", messages, LLMParams())
+        )
 
     assert not messages
     assert client.calls == []
@@ -219,7 +224,9 @@ def test_prompt_loop_system_message(
     llm_chat.pending_system_messages.append("You are a helpful assistant.")
 
     try:
-        prompt_loop(session_mock, client, "model", messages, LLMParams())
+        asyncio.run(
+            prompt_loop(session_mock, client, "model", messages, LLMParams())
+        )
     finally:
         llm_chat.pending_system_messages = old_pending
 
@@ -244,7 +251,9 @@ def test_prompt_loop_valid_input(
     )
     messages: list[dict[str, str]] = []
 
-    prompt_loop(session_mock, client, "model", messages, LLMParams())
+    asyncio.run(
+        prompt_loop(session_mock, client, "model", messages, LLMParams())
+    )
 
     assert len(messages) == 2
     assert messages[0] == {"role": "user", "content": "Hello"}
@@ -269,7 +278,7 @@ def test_run_chat_with_gm_prompt(tmp_path: Path) -> None:
     # We need to capture the messages passed to prompt_loop
     messages_captured: list[dict[str, Any]] = []
 
-    def mock_prompt_loop(
+    async def mock_prompt_loop(
         session: PromptSession[str],
         client: FakeStreamClient,
         model: str,
@@ -283,9 +292,8 @@ def test_run_chat_with_gm_prompt(tmp_path: Path) -> None:
         patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
         patch("mad_world.llm_chat.prompt_loop", side_effect=mock_prompt_loop),
-        pytest.raises(QuitProgram),
     ):
-        run_chat(log_file, gm_prompt="System prompt")
+        assert run_chat(log_file, gm_prompt="System prompt") == 0
 
     assert len(messages_captured) == 1
     assert messages_captured[0] == {
@@ -357,10 +365,13 @@ def test_run_chat_success(tmp_path: Path) -> None:
     with (
         patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
-        patch("mad_world.llm_chat.prompt_loop", side_effect=QuitProgram(0)),
-        pytest.raises(QuitProgram),
+        patch(
+            "mad_world.llm_chat.prompt_loop",
+            new_callable=AsyncMock,
+            side_effect=QuitProgram(0),
+        ),
     ):
-        run_chat(log_file, "model")
+        assert run_chat(log_file, "model") == 0
 
 
 def test_main_success(tmp_path: Path) -> None:
@@ -432,7 +443,9 @@ def test_prompt_loop_client_error(
     client = FakeStreamClient(exc=LLMClientError("err1"))
     messages: list[dict[str, Any]] = []
 
-    prompt_loop(session_mock, client, "model", messages, LLMParams())
+    asyncio.run(
+        prompt_loop(session_mock, client, "model", messages, LLMParams())
+    )
 
     captured = capsys.readouterr()
     assert "Failed to communicate with the LLM: err1" in captured.err
@@ -446,7 +459,9 @@ def test_prompt_loop_client_error(
     )
     messages.clear()
 
-    prompt_loop(session_mock, client, "model", messages, LLMParams())
+    asyncio.run(
+        prompt_loop(session_mock, client, "model", messages, LLMParams())
+    )
 
     captured = capsys.readouterr()
     assert "Partial " in captured.out
@@ -471,7 +486,9 @@ def test_prompt_loop_reasoning_deltas(
     )
     messages: list[dict[str, str]] = []
 
-    prompt_loop(session_mock, client, "model", messages, LLMParams())
+    asyncio.run(
+        prompt_loop(session_mock, client, "model", messages, LLMParams())
+    )
 
     assert messages[1] == {"role": "assistant", "content": "answer!"}
 
@@ -552,10 +569,13 @@ def test_run_chat_derive_settings_path(tmp_path: Path) -> None:
     with (
         patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
-        patch("mad_world.llm_chat.prompt_loop", side_effect=QuitProgram(0)),
-        pytest.raises(QuitProgram),
+        patch(
+            "mad_world.llm_chat.prompt_loop",
+            new_callable=AsyncMock,
+            side_effect=QuitProgram(0),
+        ),
     ):
-        run_chat(log_file)
+        assert run_chat(log_file) == 0
 
 
 def test_run_chat_derive_settings_path_no_gz(tmp_path: Path) -> None:
@@ -570,10 +590,13 @@ def test_run_chat_derive_settings_path_no_gz(tmp_path: Path) -> None:
     with (
         patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
-        patch("mad_world.llm_chat.prompt_loop", side_effect=QuitProgram(0)),
-        pytest.raises(QuitProgram),
+        patch(
+            "mad_world.llm_chat.prompt_loop",
+            new_callable=AsyncMock,
+            side_effect=QuitProgram(0),
+        ),
     ):
-        run_chat(log_file)
+        assert run_chat(log_file) == 0
 
 
 def test_run_chat_explicit_settings(tmp_path: Path) -> None:
@@ -588,7 +611,10 @@ def test_run_chat_explicit_settings(tmp_path: Path) -> None:
     with (
         patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
-        patch("mad_world.llm_chat.prompt_loop", side_effect=QuitProgram(0)),
-        pytest.raises(QuitProgram),
+        patch(
+            "mad_world.llm_chat.prompt_loop",
+            new_callable=AsyncMock,
+            side_effect=QuitProgram(0),
+        ),
     ):
-        run_chat(log_file, settings=settings_file)
+        assert run_chat(log_file, settings=settings_file) == 0

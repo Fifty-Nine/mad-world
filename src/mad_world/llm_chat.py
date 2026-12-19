@@ -128,7 +128,7 @@ async def stream_response(
     return full_response
 
 
-def prompt_loop(
+async def prompt_loop(
     session: PromptSession[str],
     client: LLMClient,
     model: str,
@@ -143,38 +143,36 @@ def prompt_loop(
         enable_history_search=True,
     ).strip()
 
-    if not user_input or process_slash_command(user_input):
-        return
+    if user_input and not process_slash_command(user_input):
+        if pending_system_messages:
+            messages.extend(
+                {
+                    "role": "system",
+                    "content": message,
+                }
+                for message in pending_system_messages
+            )
+            pending_system_messages.clear()
 
-    if pending_system_messages:
-        messages.extend(
-            {
-                "role": "system",
-                "content": message,
-            }
-            for message in pending_system_messages
-        )
-        pending_system_messages.clear()
+        messages.append({"role": "user", "content": user_input})
 
-    messages.append({"role": "user", "content": user_input})
+        click.secho("Assistant > ", fg="green", bold=True, nl=False)
 
-    click.secho("Assistant > ", fg="green", bold=True, nl=False)
+        try:
+            full_response = await stream_response(
+                client, model, messages, llm_params
+            )
+        except LLMClientError as e:
+            click.secho(
+                f"Failed to communicate with the LLM: {e}",
+                fg="red",
+                err=True,
+            )
 
-    try:
-        full_response = asyncio.run(
-            stream_response(client, model, messages, llm_params)
-        )
-    except LLMClientError as e:
-        click.secho(
-            f"Failed to communicate with the LLM: {e}",
-            fg="red",
-            err=True,
-        )
+        else:
+            messages.append({"role": "assistant", "content": full_response})
 
-    else:
-        messages.append({"role": "assistant", "content": full_response})
-
-    click.echo("\n")
+        click.echo("\n")
 
 
 def load_settings_from_file(
@@ -274,8 +272,18 @@ def run_chat(
         history=FileHistory(str(history_path)),
     )
 
-    while True:
-        prompt_loop(session, client, final_model, messages, llm_params)
+    # One event loop drives all turns so the transport's connection pool
+    # is never reused against a closed loop.
+    loop = asyncio.new_event_loop()
+    try:
+        while True:
+            loop.run_until_complete(
+                prompt_loop(session, client, final_model, messages, llm_params)
+            )
+    except QuitProgram as qp:
+        return qp.rc
+    finally:
+        loop.close()
 
 
 @click.command()
