@@ -207,6 +207,7 @@ async def test_elaborate_persona(
     )
     await test_player.elaborate_persona()
     assert fake_client.call_count == 1
+    assert fake_client.calls[0]["messages"][0]["role"] == "user"
     assert "He is a detailed pacifist." in test_player.persona
     assert "General Pacifisto" in test_player.persona
     assert test_player.character_description == "He is a detailed pacifist."

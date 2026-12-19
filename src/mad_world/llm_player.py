@@ -603,7 +603,7 @@ class LLMPlayer(GamePlayer):
         retries = 3
 
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": elaboration_prompt}
+            {"role": "user", "content": elaboration_prompt}
         ]
 
         elaborated = await self.retry_prompt(
