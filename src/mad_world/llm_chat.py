@@ -2,24 +2,29 @@
 
 from __future__ import annotations
 
-import copy
+import asyncio
 import gzip
 import json
 import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any
 
 import click
-import ollama
 from prompt_toolkit import PromptSession
 from prompt_toolkit.completion import WordCompleter
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.styles import Style
 from pydantic import ValidationError
 
-from mad_world.config import LLMParams
+from mad_world.config import LLMParams, resolve_connection
+from mad_world.llm_client import (
+    LLMClient,
+    LLMClientError,
+    OpenAIClient,
+    ReasoningDelta,
+)
 
 # Define styles for the prompt
 style = Style.from_dict(
@@ -71,19 +76,7 @@ def print_slash_help(command_name: str | None) -> None:
             click.secho(f"{name}: {cmd.get_short_help_str()}", fg="yellow")
 
 
-pending_images: list[bytes] = []
 pending_system_messages: list[str] = []
-
-
-@slash_commands.command(
-    name="image",
-    help="Include an IMAGE in your next prompt.",
-    add_help_option=False,
-)
-@click.argument("image", type=click.File("rb"))
-def load_image(image: BinaryIO) -> None:
-    global pending_images  # noqa: PLW0603
-    pending_images += (image.read(),)
 
 
 @slash_commands.command(
@@ -110,75 +103,83 @@ def process_slash_command(user_input: str) -> bool:
     return True
 
 
-def prompt_loop(
+async def stream_response(
+    client: LLMClient,
+    model: str,
+    messages: list[dict[str, Any]],
+    llm_params: LLMParams,
+) -> str:
+    """Stream a completion, rendering deltas, and return the answer text."""
+    full_response = ""
+    in_reasoning = False
+    async for delta in client.stream(model, messages, params=llm_params):
+        is_reasoning = isinstance(delta, ReasoningDelta)
+        if in_reasoning != is_reasoning:
+            click.echo()
+            in_reasoning = is_reasoning
+        if in_reasoning:
+            # Reasoning deltas use an explicit dark color and italic; the
+            # SGR faint attribute is unreliable under multiplexers such
+            # as zellij.
+            click.secho(delta.text, fg="bright_black", italic=True, nl=False)
+        else:
+            click.echo(delta.text, nl=False)
+            full_response += delta.text
+    return full_response
+
+
+async def prompt_loop(
     session: PromptSession[str],
-    client: ollama.Client,
+    client: LLMClient,
     model: str,
     messages: list[dict[str, Any]],
     llm_params: LLMParams,
 ) -> None:
-    user_input = session.prompt(
-        [("class:user", "User > ")],
-        style=style,
-        completer=WordCompleter(list(slash_commands.commands.keys())),
-        complete_while_typing=False,
-        enable_history_search=True,
+    user_input = (
+        await session.prompt_async(
+            [("class:user", "User > ")],
+            style=style,
+            completer=WordCompleter(list(slash_commands.commands.keys())),
+            complete_while_typing=False,
+            enable_history_search=True,
+        )
     ).strip()
 
-    if not user_input or process_slash_command(user_input):
-        return
+    if user_input and not process_slash_command(user_input):
+        if pending_system_messages:
+            messages.extend(
+                {
+                    "role": "system",
+                    "content": message,
+                }
+                for message in pending_system_messages
+            )
+            pending_system_messages.clear()
 
-    if pending_system_messages:
-        messages.extend(
-            {
-                "role": "system",
-                "content": message,
-            }
-            for message in pending_system_messages
-        )
-        pending_system_messages.clear()
+        messages.append({"role": "user", "content": user_input})
 
-    messages.append(
-        {
-            "role": "user",
-            "content": user_input,
-            "images": copy.deepcopy(pending_images),
-        },
-    )
-    pending_images.clear()
+        click.secho("Assistant > ", fg="green", bold=True, nl=False)
 
-    click.secho("Assistant > ", fg="green", bold=True, nl=False)
+        try:
+            full_response = await stream_response(
+                client, model, messages, llm_params
+            )
+        except LLMClientError as e:
+            click.secho(
+                f"Failed to communicate with the LLM: {e}",
+                fg="red",
+                err=True,
+            )
 
-    full_response = ""
-    try:
-        prompt_options = {
-            "num_predict": llm_params.max_tokens,
-            "temperature": llm_params.temperature,
-            "top_p": llm_params.top_p,
-        }
-        for part in client.chat(
-            model=model,
-            messages=messages,
-            stream=True,
-            options=prompt_options,
-            think=True,
-        ):
-            content = part["message"]["content"]
-            click.echo(content, nl=False)
-            full_response += content
+        else:
+            messages.append({"role": "assistant", "content": full_response})
 
-    except ollama.ResponseError as e:
-        click.secho(
-            f"Failed to communicate with ollama: {e}", fg="red", err=True
-        )
-
-    else:
-        messages.append({"role": "assistant", "content": full_response})
-
-    click.echo("\n")
+        click.echo("\n")
 
 
-def load_settings_from_file(settings_path: Path) -> tuple[LLMParams, str]:
+def load_settings_from_file(
+    settings_path: Path,
+) -> tuple[LLMParams, str | None]:
     with settings_path.open("rt", encoding="utf-8") as f:
         settings_data = json.load(f)
 
@@ -209,6 +210,9 @@ def load_settings(settings_path: Path) -> tuple[LLMParams, str | None]:
     except IsADirectoryError:
         warn(f"{settings_path} is a directory.")
 
+    except AttributeError:
+        warn(f"Settings file {settings_path} must contain a JSON object.")
+
     except (json.JSONDecodeError, ValidationError) as e:
         warn(f"Failed to load settings: {e}")
 
@@ -218,7 +222,8 @@ def load_settings(settings_path: Path) -> tuple[LLMParams, str | None]:
 def run_chat(
     log_file: Path,
     model: str | None = None,
-    host: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
     gm_prompt: str | None = None,
     settings: Path | None = None,
 ) -> int:
@@ -251,7 +256,7 @@ def run_chat(
 
     llm_params, loaded_model = load_settings(settings_path)
 
-    final_model = model or loaded_model or "gemma3:12b"
+    final_model = model or loaded_model or "gemma4:e4b"
 
     if gm_prompt is not None:
         messages.append({"role": "system", "content": gm_prompt})
@@ -260,7 +265,8 @@ def run_chat(
     click.secho(f"Using model: {final_model}", fg="yellow")
     click.echo("Type '/quit' to end the session.\n")
 
-    client = ollama.Client(host=host)
+    base_url, api_key = resolve_connection(base_url, api_key)
+    client = OpenAIClient(base_url=base_url, api_key=api_key)
 
     # Setup history file for the prompt_toolkit session
     history_path = Path.home() / ".mad_world_chat_history"
@@ -268,8 +274,18 @@ def run_chat(
         history=FileHistory(str(history_path)),
     )
 
-    while True:
-        prompt_loop(session, client, final_model, messages, llm_params)
+    # One asyncio.Runner drives all turns on a single event loop, keeping
+    # the transport's connection pool bound to a live loop.
+    runner = asyncio.Runner()
+    try:
+        while True:
+            runner.run(
+                prompt_loop(session, client, final_model, messages, llm_params)
+            )
+    except QuitProgram as qp:
+        return qp.rc
+    finally:
+        runner.close()
 
 
 @click.command()
@@ -281,15 +297,25 @@ def run_chat(
     "--model",
     default=None,
     help=(
-        "The name of the Ollama model to use. Defaults to the one in "
-        "settings, or gemma3:12b."
+        "The name of the model to use. Defaults to the one in settings, "
+        "or gemma4:e4b."
     ),
 )
 @click.option(
-    "-h",
-    "--ollama-host",
+    "--base-url",
     default=None,
-    help="The URL for the ollama instance.",
+    help=(
+        "Base URL of the OpenAI-compatible gateway. Falls back to the "
+        "MAD_WORLD_BASE_URL environment variable, then OPENAI_BASE_URL."
+    ),
+)
+@click.option(
+    "--api-key",
+    default=None,
+    help=(
+        "API key for the gateway. Falls back to the MAD_WORLD_API_KEY "
+        "environment variable, then OPENAI_API_KEY."
+    ),
 )
 @click.option(
     "--settings",
@@ -328,11 +354,13 @@ def main(
     log_file: Path,
     gm_prompt: str | None,
     model: str | None = None,
-    ollama_host: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
     settings: Path | None = None,
 ) -> None:
     """
-    Chat with an Ollama model using history from a gzipped JSON log file.
+    Chat with a model via an OpenAI-compatible gateway using history
+    from a gzipped JSON log file.
 
     LOG_FILE is the path to a .gz file containing a JSON list of messages.
     """
@@ -341,13 +369,12 @@ def main(
             run_chat(
                 log_file,
                 model,
-                host=ollama_host,
+                base_url=base_url,
+                api_key=api_key,
                 settings=settings,
                 gm_prompt=gm_prompt,
             )
         )
-    except QuitProgram as qp:
-        sys.exit(qp.rc)
     except (KeyboardInterrupt, EOFError):
         click.echo()
         sys.exit(0)

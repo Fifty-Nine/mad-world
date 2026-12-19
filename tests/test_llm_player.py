@@ -29,7 +29,12 @@ from mad_world.events import (
     PlayerActor,
     SystemActor,
 )
-from mad_world.llm_client import Completion, LLMClient
+from mad_world.llm_client import (
+    Completion,
+    LLMClient,
+    ReasoningDelta,
+    TextDelta,
+)
 from mad_world.llm_player import (
     ActionResponse,
     GrandStrategy,
@@ -108,7 +113,7 @@ class FakeClient:
         messages: list[dict[str, Any]],
         *,
         params: LLMParams,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[TextDelta | ReasoningDelta]:
         raise NotImplementedError
 
 

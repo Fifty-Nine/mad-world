@@ -43,7 +43,8 @@ game, which can be useful when playing against AI personas.
 ### Prerequisites
 - Python 3.12+
 - `uv` (Fast Python package installer and resolver)
-- [Optional] Ollama (if playing against LLM-based players running locally)
+- An OpenAI-compatible model gateway (for LLM-based players and the
+  post-game debrief CLI)
 
 ### Setup
 
@@ -71,9 +72,47 @@ trivial bot:
 
 ```bash
 uv run mad_world \
-    --alpha '{"kind": "llm", "name": "LLM", "model": "gemma3:12b"}' \
+    --alpha '{"kind": "llm", "name": "LLM", "model": "gemma4:e4b"}' \
     --omega '{"kind": "trivial", "name": "Bot", "bot_name": "Pacifist"}'
 ```
+
+### Gateway Configuration
+
+LLM players and the `mad_world_chat` debrief CLI talk to an
+OpenAI-compatible gateway. Connection settings resolve in this order
+(first match wins):
+
+1. Explicit command-line flags: `--base-url` and `--api-key`.
+2. Environment variables: `MAD_WORLD_BASE_URL` and `MAD_WORLD_API_KEY`.
+3. Standard variables: `OPENAI_BASE_URL` and `OPENAI_API_KEY`.
+
+For convenience, a direnv integration is included: `.envrc` sources a
+local, git-ignored `.env` file (see `.env` and `.envrc.local` in
+`.gitignore`). Copy `.env.example` to `.env` and fill in your gateway's
+values:
+
+```bash
+cp .env.example .env
+# then edit .env and run direnv allow
+direnv allow
+```
+
+Note that commands run directly through `nix develop -c` or `uv run`
+do not read `.env`; exports are only applied when direnv loads
+`.envrc`, or when the variables are present in the shell environment.
+
+## Post-Game Debrief CLI
+
+To review a finished match with the game master, run the interactive
+debrief CLI against a player's message log produced by a game:
+
+```bash
+uv run mad_world_chat logs/<game-directory>/<player>.messages.gz
+```
+
+The CLI streams model output, rendering reasoning deltas in dim text
+when the gateway emits them, and supports `/quit`, `/help`, and
+`/system` slash commands.
 
 ## Development
 

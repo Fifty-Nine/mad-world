@@ -18,6 +18,8 @@ from mad_world.llm_client import (
     LLMClient,
     LLMClientError,
     OpenAIClient,
+    ReasoningDelta,
+    TextDelta,
     params_to_openai_kwargs,
 )
 
@@ -269,7 +271,7 @@ async def test_stream_yields_text_deltas() -> None:
         async for delta in client.stream("gpt-test", messages, params=params)
     ]
 
-    assert chunks == ["Hello, ", "world!"]
+    assert chunks == [TextDelta(text="Hello, "), TextDelta(text="world!")]
     create_mock.assert_awaited_once_with(
         model="gpt-test",
         messages=messages,
@@ -317,8 +319,64 @@ async def test_stream_translates_openai_errors_mid_stream() -> None:
         [{"role": "user", "content": "hi"}],
         params=LLMParams(),
     )
-    assert await anext(stream) == "part"
+    assert await anext(stream) == TextDelta(text="part")
     with pytest.raises(LLMClientError, match="gpt-test") as exc_info:
         await anext(stream)
 
     assert exc_info.value.__cause__ is err
+
+
+@pytest.mark.asyncio
+async def test_stream_yields_reasoning_deltas() -> None:
+    client, create_mock = _make_client_with_mock()
+
+    async def _run(field: str) -> None:
+        async def _fake_chunks() -> AsyncIterator[Any]:
+            yield SimpleNamespace(choices=[])
+            yield SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(
+                            content=None, **{field: "thinking"}
+                        )
+                    )
+                ]
+            )
+            yield SimpleNamespace(
+                choices=[
+                    SimpleNamespace(delta=SimpleNamespace(content="answer"))
+                ]
+            )
+            yield SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content="", **{field: ""})
+                    )
+                ]
+            )
+            yield SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content="both", **{field: "m"})
+                    )
+                ]
+            )
+
+        create_mock.return_value = _fake_chunks()
+        deltas = [
+            delta
+            async for delta in client.stream(
+                "gpt-test",
+                [{"role": "user", "content": "hi"}],
+                params=LLMParams(),
+            )
+        ]
+        assert deltas == [
+            ReasoningDelta(text="thinking"),
+            TextDelta(text="answer"),
+            TextDelta(text="both"),
+            ReasoningDelta(text="m"),
+        ]
+
+    await _run("reasoning_content")
+    await _run("reasoning")

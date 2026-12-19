@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
 from pathlib import Path
-from typing import Any
-from unittest.mock import MagicMock, patch
+from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
-import ollama
 import pytest
 from click.testing import CliRunner
 from prompt_toolkit import PromptSession
@@ -18,7 +18,6 @@ from mad_world.config import LLMParams
 from mad_world.llm_chat import (
     QuitProgram,
     exit_loop,
-    load_image,
     main,
     print_slash_help,
     process_slash_command,
@@ -26,6 +25,68 @@ from mad_world.llm_chat import (
     run_chat,
     system_message,
 )
+from mad_world.llm_client import (
+    Completion,
+    LLMClientError,
+    ReasoningDelta,
+    TextDelta,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+
+def run_prompt_loop_test(
+    session: Any,
+    client: Any,
+    model: str,
+    messages: list[dict[str, Any]],
+    llm_params: LLMParams,
+) -> None:
+    """Drive one prompt_loop turn to completion in a fresh event loop."""
+    asyncio.run(prompt_loop(session, client, model, messages, llm_params))
+
+
+class FakeStreamClient:
+    """Minimal LLMClient returning canned stream deltas for tests."""
+
+    def __init__(
+        self,
+        deltas: list[TextDelta | ReasoningDelta] | None = None,
+        exc: Exception | None = None,
+    ) -> None:
+        self.deltas = deltas or []
+        self.exc = exc
+        self.calls: list[dict[str, Any]] = []
+
+    async def complete(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        *,
+        schema: str | None = None,
+        params: LLMParams,
+    ) -> Completion:
+        raise NotImplementedError
+
+    def stream(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        *,
+        params: LLMParams,
+    ) -> AsyncIterator[TextDelta | ReasoningDelta]:
+        self.calls.append(
+            {"model": model, "messages": messages, "params": params}
+        )
+
+        async def agen() -> AsyncIterator[TextDelta | ReasoningDelta]:
+            for delta in self.deltas:
+                yield delta
+            if self.exc is not None:
+                raise self.exc
+
+        return agen()
 
 
 def test_exit_loop() -> None:
@@ -59,23 +120,6 @@ def test_print_slash_help_invalid_command() -> None:
     result = runner.invoke(print_slash_help, ["nonexistent_cmd"])
     assert result.exit_code == 0
     assert "Error: No such command: 'nonexistent_cmd'" in result.output
-
-
-def test_load_image(tmp_path: Path) -> None:
-    """Test load_image command."""
-    runner = CliRunner()
-    img_file = tmp_path / "img.bin"
-    img_file.write_bytes(b"dummy image data")
-
-    old_pending = list(llm_chat.pending_images)
-    llm_chat.pending_images.clear()
-    try:
-        result = runner.invoke(load_image, [str(img_file)])
-        assert result.exit_code == 0
-        assert len(llm_chat.pending_images) == 1
-        assert llm_chat.pending_images[0] == b"dummy image data"
-    finally:
-        llm_chat.pending_images = old_pending
 
 
 def test_system_message() -> None:
@@ -149,38 +193,39 @@ def test_process_slash_command_quit() -> None:
 
 def test_prompt_loop_empty_input() -> None:
     """Test prompt_loop with empty input."""
-    session_mock = MagicMock()
-    session_mock.prompt.return_value = "  "
-    client_mock = MagicMock()
+    session_mock = MagicMock(spec=PromptSession)
+    session_mock.prompt_async = AsyncMock(return_value="  ")
+    client = FakeStreamClient()
     messages: list[dict[str, str]] = []
 
-    prompt_loop(session_mock, client_mock, "model", messages, LLMParams())
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
     assert not messages
-    client_mock.chat.assert_not_called()
+    assert client.calls == []
 
 
 def test_prompt_loop_slash_command() -> None:
     """Test prompt_loop with slash command."""
-    session_mock = MagicMock()
-    session_mock.prompt.return_value = "/help"
-    client_mock = MagicMock()
+    session_mock = MagicMock(spec=PromptSession)
+    session_mock.prompt_async = AsyncMock(return_value="/help")
+    client = FakeStreamClient()
     messages: list[dict[str, str]] = []
 
     with patch("mad_world.llm_chat.process_slash_command", return_value=True):
-        prompt_loop(session_mock, client_mock, "model", messages, LLMParams())
+        run_prompt_loop_test(
+            session_mock, client, "model", messages, LLMParams()
+        )
 
     assert not messages
-    client_mock.chat.assert_not_called()
+    assert client.calls == []
 
 
-def test_prompt_loop_system_message() -> None:
+def test_prompt_loop_system_message(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """Test prompt_loop with a pending system message."""
-    session_mock = MagicMock()
-    session_mock.prompt.return_value = "Hello"
-    client_mock = MagicMock()
-    client_mock.chat.return_value = [
-        {"message": {"content": "Hi there!"}},
-    ]
+    session_mock = MagicMock(spec=PromptSession)
+    session_mock.prompt_async = AsyncMock(return_value="Hello")
+    client = FakeStreamClient(deltas=[TextDelta(text="Hi there!")])
     messages: list[dict[str, Any]] = []
 
     old_pending = list(llm_chat.pending_system_messages)
@@ -188,7 +233,9 @@ def test_prompt_loop_system_message() -> None:
     llm_chat.pending_system_messages.append("You are a helpful assistant.")
 
     try:
-        prompt_loop(session_mock, client_mock, "model", messages, LLMParams())
+        run_prompt_loop_test(
+            session_mock, client, "model", messages, LLMParams()
+        )
     finally:
         llm_chat.pending_system_messages = old_pending
 
@@ -197,47 +244,32 @@ def test_prompt_loop_system_message() -> None:
         "role": "system",
         "content": "You are a helpful assistant.",
     }
-    assert messages[1] == {"role": "user", "content": "Hello", "images": []}
+    assert messages[1] == {"role": "user", "content": "Hello"}
     assert messages[2] == {"role": "assistant", "content": "Hi there!"}
     assert len(llm_chat.pending_system_messages) == 0
 
 
-def test_prompt_loop_valid_input(capsys: pytest.CaptureFixture[str]) -> None:
+def test_prompt_loop_valid_input(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """Test prompt_loop with valid input."""
-    session_mock = MagicMock()
-    session_mock.prompt.return_value = "Hello"
-    client_mock = MagicMock()
-    client_mock.chat.return_value = [
-        {"message": {"content": "Hi "}},
-        {"message": {"content": "there!"}},
-    ]
+    session_mock = MagicMock(spec=PromptSession)
+    session_mock.prompt_async = AsyncMock(return_value="Hello")
+    client = FakeStreamClient(
+        deltas=[TextDelta(text="Hi "), TextDelta(text="there!")]
+    )
     messages: list[dict[str, str]] = []
 
-    old_pending = list(llm_chat.pending_images)
-    llm_chat.pending_images.clear()
-    llm_chat.pending_images.append(b"image1")
-
-    try:
-        prompt_loop(session_mock, client_mock, "model", messages, LLMParams())
-    finally:
-        llm_chat.pending_images = old_pending
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
 
     assert len(messages) == 2
-    assert messages[0] == {
-        "role": "user",
-        "content": "Hello",
-        "images": [b"image1"],
-    }
+    assert messages[0] == {"role": "user", "content": "Hello"}
     assert messages[1] == {"role": "assistant", "content": "Hi there!"}
 
-    # Check that images were cleared
-    assert len(llm_chat.pending_images) == 0
-
-    client_mock.chat.assert_called_once()
-    kwargs = client_mock.chat.call_args.kwargs
-    assert kwargs["model"] == "model"
-    assert kwargs["stream"] is True
-    assert kwargs["messages"] is messages
+    assert len(client.calls) == 1
+    assert client.calls[0]["model"] == "model"
+    assert client.calls[0]["messages"] is messages
+    assert client.calls[0]["params"] == LLMParams()
 
     captured = capsys.readouterr()
     assert "Assistant > " in captured.out
@@ -253,9 +285,9 @@ def test_run_chat_with_gm_prompt(tmp_path: Path) -> None:
     # We need to capture the messages passed to prompt_loop
     messages_captured: list[dict[str, Any]] = []
 
-    def mock_prompt_loop(
+    async def mock_prompt_loop(
         session: PromptSession[str],
-        client: ollama.Client,
+        client: FakeStreamClient,
         model: str,
         messages: list[dict[str, Any]],
         llm_params: LLMParams,
@@ -264,12 +296,11 @@ def test_run_chat_with_gm_prompt(tmp_path: Path) -> None:
         raise QuitProgram(0)
 
     with (
-        patch("mad_world.llm_chat.ollama.Client"),
+        patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
         patch("mad_world.llm_chat.prompt_loop", side_effect=mock_prompt_loop),
-        pytest.raises(QuitProgram),
     ):
-        run_chat(log_file, gm_prompt="System prompt")
+        assert run_chat(log_file, gm_prompt="System prompt") == 0
 
     assert len(messages_captured) == 1
     assert messages_captured[0] == {
@@ -339,12 +370,15 @@ def test_run_chat_success(tmp_path: Path) -> None:
 
     # We patch prompt_loop to raise an exception to exit the infinite loop
     with (
-        patch("mad_world.llm_chat.ollama.Client"),
+        patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
-        patch("mad_world.llm_chat.prompt_loop", side_effect=QuitProgram(0)),
-        pytest.raises(QuitProgram),
+        patch(
+            "mad_world.llm_chat.prompt_loop",
+            new_callable=AsyncMock,
+            side_effect=QuitProgram(0),
+        ),
     ):
-        run_chat(log_file, "model")
+        assert run_chat(log_file, "model") == 0
 
 
 def test_main_success(tmp_path: Path) -> None:
@@ -362,20 +396,21 @@ def test_main_success(tmp_path: Path) -> None:
         mock_run.assert_called_once_with(
             log_file,
             "mymodel",
-            host=None,
+            base_url=None,
+            api_key=None,
             settings=None,
             gm_prompt=None,
         )
 
 
-def test_main_quit_program(tmp_path: Path) -> None:
-    """Test main handling QuitProgram."""
+def test_main_exit_code(tmp_path: Path) -> None:
+    """Test main propagating run_chat's exit code."""
     log_file = tmp_path / "log.json.gz"
     with gzip.open(log_file, "wt") as f:
         json.dump([], f)
 
     runner = CliRunner()
-    with patch("mad_world.llm_chat.run_chat", side_effect=QuitProgram(42)):
+    with patch("mad_world.llm_chat.run_chat", return_value=42):
         result = runner.invoke(main, [str(log_file)])
         assert result.exit_code == 42
 
@@ -404,38 +439,63 @@ def test_main_eof_error(tmp_path: Path) -> None:
         assert result.exit_code == 0
 
 
-def test_prompt_loop_response_error(capsys: pytest.CaptureFixture[str]) -> None:
-    """Test prompt_loop when ollama.ResponseError is raised."""
+def test_prompt_loop_client_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Test prompt_loop when LLMClientError is raised."""
     session_mock = MagicMock(spec=PromptSession)
-    session_mock.prompt.return_value = "Hello"
-    client_mock = MagicMock(spec=ollama.Client)
+    session_mock.prompt_async = AsyncMock(return_value="Hello")
 
     # Case 1: Exception raised immediately
-    client_mock.chat.side_effect = ollama.ResponseError("err1")
+    client = FakeStreamClient(exc=LLMClientError("err1"))
     messages: list[dict[str, Any]] = []
 
-    prompt_loop(session_mock, client_mock, "model", messages, LLMParams())
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
 
     captured = capsys.readouterr()
-    assert "Failed to communicate with ollama: err1" in captured.err
+    assert "Failed to communicate with the LLM: err1" in captured.err
     assert len(messages) == 1
     assert messages[0]["role"] == "user"
 
     # Case 2: Exception raised after partial success
-    def chat_generator_partial_success(*args: Any, **kwargs: Any) -> Any:
-        yield {"message": {"content": "Partial "}}
-        raise ollama.ResponseError("err2")
-
-    client_mock.chat.side_effect = chat_generator_partial_success
+    client = FakeStreamClient(
+        deltas=[TextDelta(text="Partial ")],
+        exc=LLMClientError("err2"),
+    )
     messages.clear()
 
-    prompt_loop(session_mock, client_mock, "model", messages, LLMParams())
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
 
     captured = capsys.readouterr()
     assert "Partial " in captured.out
-    assert "Failed to communicate with ollama: err2" in captured.err
+    assert "Failed to communicate with the LLM: err2" in captured.err
     assert len(messages) == 1
     assert messages[0]["role"] == "user"
+
+
+def test_prompt_loop_reasoning_deltas(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Test prompt_loop renders reasoning deltas distinctly."""
+    session_mock = MagicMock(spec=PromptSession)
+    session_mock.prompt_async = AsyncMock(return_value="Hello")
+    client = FakeStreamClient(
+        deltas=[
+            ReasoningDelta(text="pondering"),
+            TextDelta(text="answer"),
+            ReasoningDelta(text="more"),
+            TextDelta(text="!"),
+        ]
+    )
+    messages: list[dict[str, str]] = []
+
+    run_prompt_loop_test(session_mock, client, "model", messages, LLMParams())
+
+    assert messages[1] == {"role": "assistant", "content": "answer!"}
+
+    captured = capsys.readouterr()
+    assert "pondering" in captured.out
+    assert "more" in captured.out
 
 
 def test_load_settings_not_found(tmp_path: Path) -> None:
@@ -453,6 +513,21 @@ def test_load_settings_bad_json(tmp_path: Path) -> None:
     _params, model = llm_chat.load_settings(settings_file)
     assert _params == LLMParams()
     assert model is None
+
+
+def test_load_settings_not_an_object(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Test load_settings with a JSON value that is not an object."""
+    settings_file = tmp_path / "list.json"
+    settings_file.write_text("[]")
+    _params, model = llm_chat.load_settings(settings_file)
+    assert _params == LLMParams()
+    assert model is None
+
+    captured = capsys.readouterr()
+    assert "must contain a JSON object" in captured.err
 
 
 def test_load_settings_is_a_dir(tmp_path: Path) -> None:
@@ -493,12 +568,15 @@ def test_run_chat_derive_settings_path(tmp_path: Path) -> None:
         json.dump([], f)
 
     with (
-        patch("mad_world.llm_chat.ollama.Client"),
+        patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
-        patch("mad_world.llm_chat.prompt_loop", side_effect=QuitProgram(0)),
-        pytest.raises(QuitProgram),
+        patch(
+            "mad_world.llm_chat.prompt_loop",
+            new_callable=AsyncMock,
+            side_effect=QuitProgram(0),
+        ),
     ):
-        run_chat(log_file)
+        assert run_chat(log_file) == 0
 
 
 def test_run_chat_derive_settings_path_no_gz(tmp_path: Path) -> None:
@@ -511,12 +589,64 @@ def test_run_chat_derive_settings_path_no_gz(tmp_path: Path) -> None:
         json.dump([], f)
 
     with (
-        patch("mad_world.llm_chat.ollama.Client"),
+        patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
-        patch("mad_world.llm_chat.prompt_loop", side_effect=QuitProgram(0)),
-        pytest.raises(QuitProgram),
+        patch(
+            "mad_world.llm_chat.prompt_loop",
+            new_callable=AsyncMock,
+            side_effect=QuitProgram(0),
+        ),
     ):
-        run_chat(log_file)
+        assert run_chat(log_file) == 0
+
+
+def test_run_chat_reuses_event_loop_across_turns(
+    tmp_path: Path,
+) -> None:
+    """Test run_chat drives all turns on one event loop."""
+    log_file = tmp_path / "log.json.gz"
+    with gzip.open(log_file, "wt") as f:
+        json.dump([{"role": "user", "content": "hi"}], f)
+
+    loops: list[asyncio.AbstractEventLoop] = []
+
+    class LoopRecordingClient:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        def stream(
+            self,
+            model: str,
+            messages: list[dict[str, Any]],
+            *,
+            params: LLMParams,
+        ) -> AsyncIterator[TextDelta | ReasoningDelta]:
+            loops.append(asyncio.get_running_loop())
+
+            async def agen() -> AsyncIterator[TextDelta | ReasoningDelta]:
+                yield TextDelta(text="OK")
+
+            return agen()
+
+    class FixedTurnSession:
+        def __init__(self, **kwargs: Any) -> None:
+            self.turns = iter(["turn one", "turn two"])
+
+        async def prompt_async(self, *args: Any, **kwargs: Any) -> str:
+            try:
+                return next(self.turns)
+            except StopIteration:
+                raise EOFError from None
+
+    with (
+        patch("mad_world.llm_chat.OpenAIClient", LoopRecordingClient),
+        patch("mad_world.llm_chat.PromptSession", FixedTurnSession),
+        pytest.raises(EOFError),
+    ):
+        run_chat(log_file, api_key="test-key", base_url="http://y/v1")
+
+    assert len(loops) == 2
+    assert loops[0] is loops[1]
 
 
 def test_run_chat_explicit_settings(tmp_path: Path) -> None:
@@ -529,9 +659,12 @@ def test_run_chat_explicit_settings(tmp_path: Path) -> None:
         json.dump([], f)
 
     with (
-        patch("mad_world.llm_chat.ollama.Client"),
+        patch("mad_world.llm_chat.OpenAIClient"),
         patch("mad_world.llm_chat.PromptSession"),
-        patch("mad_world.llm_chat.prompt_loop", side_effect=QuitProgram(0)),
-        pytest.raises(QuitProgram),
+        patch(
+            "mad_world.llm_chat.prompt_loop",
+            new_callable=AsyncMock,
+            side_effect=QuitProgram(0),
+        ),
     ):
-        run_chat(log_file, settings=settings_file)
+        assert run_chat(log_file, settings=settings_file) == 0
