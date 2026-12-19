@@ -12,6 +12,10 @@ when working in this codebase.
   * If nix is unavailable, fall back to `uv run` (e.g.,
     `uv run make check`, `uv run pytest ...`).
   * Never mix the two (e.g., `uv run` inside `nix develop`).
+* **Gateway Environment Variables:** direnv loads `.envrc`, which sources a
+  local, git-ignored `.env` (see `.env.example`) exporting `MAD_WORLD_BASE_URL`
+  and `MAD_WORLD_API_KEY`. Commands run through `nix develop -c` or `uv run`
+  do not read `.env`; export those variables manually for such commands.
 * **Package Manager:** `uv` is used for all dependency management
   (only outside the nix environment; do not use `pip` or `venv` directly).
   Add dependencies with `uv add` or
