@@ -90,10 +90,9 @@ def test_llm_player_config_no_defaults() -> None:
         name="name", model="unknown_model"
     ).with_model_defaults()
     assert config.params.temperature == 0.8
+    assert config.params.top_p == 1.0
+    assert config.params.max_tokens == 2**13
     assert config.params.context_size == 2**15
-    assert config.params.token_limit == 2**13
-    assert config.params.repeat_penalty == 1.1
-    assert config.params.repeat_last_n == 64
 
 
 @patch("mad_world.config.files")
@@ -105,10 +104,9 @@ def test_llm_player_config_custom_defaults(mock_files: MagicMock) -> None:
         name="name", model="my_model"
     ).with_model_defaults()
     assert config.params.temperature == -1.0
+    assert config.params.top_p == 1.0
+    assert config.params.max_tokens == 2**13
     assert config.params.context_size == 2**15
-    assert config.params.token_limit == 2**13
-    assert config.params.repeat_penalty == 1.1
-    assert config.params.repeat_last_n == 64
 
 
 @patch("mad_world.config.files")
@@ -120,12 +118,11 @@ def test_load_model_defaults_invalid_schema(mock_files: MagicMock) -> None:
         _load_model_defaults()
 
 
-def test_config_rnj_defaults() -> None:
+def test_config_gemma_defaults() -> None:
     config = LLMPlayerConfig(
-        name="name", model="rnj-1:8b"
+        name="name", model="gemma4:e4b"
     ).with_model_defaults()
-    assert config.params.temperature == 0.3
-    assert config.params.context_size == 2**14
-    assert config.params.token_limit == 2**12
-    assert config.params.repeat_penalty == 1.5
-    assert config.params.repeat_last_n == 256
+    assert config.params.temperature == 0.8
+    assert config.params.top_p == 1.0
+    assert config.params.max_tokens == 2**13
+    assert config.params.context_size == 131072

@@ -536,11 +536,9 @@ class OllamaPlayer(GamePlayer):
         self.messages: list[dict[str, str]] = []
         self.params = config.params
         self.prompt_options = {
-            "num_predict": config.params.token_limit,
-            "num_ctx": config.params.context_size,
+            "num_predict": config.params.max_tokens,
             "temperature": config.params.temperature,
-            "repeat_penalty": config.params.repeat_penalty,
-            "repeat_last_n": config.params.repeat_last_n,
+            "top_p": config.params.top_p,
         }
         self.grand_strategy: GrandStrategy | None = None
         self.log_base = (
