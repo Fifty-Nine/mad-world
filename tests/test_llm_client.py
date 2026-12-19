@@ -332,6 +332,7 @@ async def test_stream_yields_reasoning_deltas() -> None:
 
     async def _run(field: str) -> None:
         async def _fake_chunks() -> AsyncIterator[Any]:
+            yield SimpleNamespace(choices=[])
             yield SimpleNamespace(
                 choices=[
                     SimpleNamespace(
@@ -344,6 +345,13 @@ async def test_stream_yields_reasoning_deltas() -> None:
             yield SimpleNamespace(
                 choices=[
                     SimpleNamespace(delta=SimpleNamespace(content="answer"))
+                ]
+            )
+            yield SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content="", **{field: ""})
+                    )
                 ]
             )
 

@@ -89,9 +89,11 @@ async def _iter_stream_deltas(
         delta = chunk.choices[0].delta
         if content := delta.content:
             yield TextDelta(text=content)
-        elif reasoning := (
-            getattr(delta, "reasoning_content", None)
-            or getattr(delta, "reasoning", None)
+        # Reasoning-enabled gateways emit chain-of-thought on non-standard
+        # delta fields: ``reasoning_content`` (DeepSeek/vLLM) or
+        # ``reasoning`` (OpenRouter).
+        if reasoning := getattr(delta, "reasoning_content", None) or getattr(
+            delta, "reasoning", None
         ):
             yield ReasoningDelta(text=reasoning)
 
