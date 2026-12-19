@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from enum import StrEnum
 from functools import cache
 from importlib.resources import files
@@ -22,6 +23,22 @@ def _load_model_defaults() -> dict[str, LLMParams]:
             "Error occurred loading model defaults"
         )
         return {}
+
+
+def resolve_connection(
+    base_url: str | None = None,
+    api_key: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Resolve gateway connection settings with environment fallback."""
+    if base_url is None:
+        base_url = os.environ.get("MAD_WORLD_BASE_URL")
+    if base_url is None:
+        base_url = os.environ.get("OPENAI_BASE_URL")
+    if api_key is None:
+        api_key = os.environ.get("MAD_WORLD_API_KEY")
+    if api_key is None:
+        api_key = os.environ.get("OPENAI_API_KEY")
+    return base_url, api_key
 
 
 class PlayerKind(StrEnum):
@@ -56,6 +73,8 @@ class LLMPlayerConfig(BaseModel):
     model: str = Field(description="The LLM model being used.")
     persona: str | None = None
     params: LLMParams = Field(default_factory=LLMParams)
+    base_url: str | None = None
+    api_key: str | None = Field(default=None, repr=False)
 
     def with_model_defaults(
         self, explicit_params: set[str] | None = None
