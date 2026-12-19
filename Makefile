@@ -1,30 +1,38 @@
 .PHONY: setup lint typecheck test check format lint-sg
 
+ifdef IN_NIX_SHELL
+  RUN :=
+else
+  RUN := uv run
+endif
+
 all-checks:
-	uv run pre-commit run --all-files
+	$(RUN) pre-commit run --all-files
 	@echo "\nAll checks passed successfully!"
 
 setup:
+ifndef IN_NIX_SHELL
 	uv sync
-	uv run pre-commit install
+endif
+	$(RUN) pre-commit install
 
 format:
-	uv run ruff format .
-	uv run ruff check --fix .
+	$(RUN) ruff format .
+	$(RUN) ruff check --fix .
 
 check: lint lint-sg typecheck
 lint:
-	uv run ruff check .
-	uv run ruff format --check .
+	$(RUN) ruff check .
+	$(RUN) ruff format --check .
 
 lint-sg:
-	uv run sg scan --report-style medium
+	$(RUN) ast-grep scan --report-style medium
 
 typecheck:
-	uv run ty check .
+	$(RUN) ty check .
 
 test:
-	uv run pytest
+	$(RUN) pytest
 
 testverbose:
-	uv run pytest --verbose
+	$(RUN) pytest --verbose

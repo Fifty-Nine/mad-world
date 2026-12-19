@@ -99,6 +99,8 @@
               # Resolved by mkEditablePyprojectOverlay at runtime.
               UV_NO_SYNC = "1";
               UV_UNLOCK = "1";
+              UV_PROJECT_ENVIRONMENT = "${devEnv}";
+              VIRTUAL_ENV = "${devEnv}";
             };
             shellHook = ''
               unset PYTHONPATH

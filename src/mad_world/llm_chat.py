@@ -1,4 +1,4 @@
-"""Ollama chat script for Mad World."""
+"""LLM chat script for Mad World."""
 
 from __future__ import annotations
 
@@ -152,11 +152,9 @@ def prompt_loop(
     full_response = ""
     try:
         prompt_options = {
-            "num_predict": llm_params.token_limit,
-            "num_ctx": llm_params.context_size,
+            "num_predict": llm_params.max_tokens,
             "temperature": llm_params.temperature,
-            "repeat_penalty": llm_params.repeat_penalty,
-            "repeat_last_n": llm_params.repeat_last_n,
+            "top_p": llm_params.top_p,
         }
         for part in client.chat(
             model=model,

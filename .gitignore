@@ -13,3 +13,4 @@ logs*/
 .vscode/
 plan-docs/
 .direnv/
+*.swp

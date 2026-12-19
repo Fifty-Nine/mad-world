@@ -25,7 +25,7 @@ from mad_world.config import (
 from mad_world.core import GameState, format_results, game_loop
 from mad_world.hooks import GameLoopCallback, GameLoopHook
 from mad_world.human_player import HumanPlayer
-from mad_world.ollama_player import OllamaPlayer
+from mad_world.llm_player import LLMPlayer
 from mad_world.personas import random_persona
 from mad_world.rules import GameRules
 from mad_world.util import wrap_text
@@ -118,7 +118,7 @@ def get_player(
         return trivial_player
 
     assert isinstance(config, LLMPlayerConfig)
-    return OllamaPlayer(
+    return LLMPlayer(
         config=config,
         opponent_name=opponent_name,
         log_dir=log_dir,
@@ -130,12 +130,12 @@ def get_player(
 DEFAULT_ALPHA = LLMPlayerConfig(
     kind=PlayerKind.LLM,
     name="Norlandia",
-    model="gemma4:26b",
+    model="gemma4:e4b",
 )
 DEFAULT_OMEGA = LLMPlayerConfig(
     kind=PlayerKind.LLM,
     name="Southern Imperium",
-    model="gemma4:26b",
+    model="gemma4:e4b",
 )
 
 
@@ -228,7 +228,7 @@ def main() -> None:
         help="Whether to pause before advancing each game phase.",
     )
     args = parser.parse_args()
-    instantiated_args = parser.instantiate_classes(args)
+    instantiated_args = parser.instantiate(args)
     run_game(**instantiated_args.as_dict())
 
 

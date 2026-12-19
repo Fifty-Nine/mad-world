@@ -29,14 +29,14 @@ from mad_world.events import (
     PlayerActor,
     SystemActor,
 )
-from mad_world.mandates import PacifistUtopiaMandate
-from mad_world.ollama_player import (
+from mad_world.llm_player import (
     ActionResponse,
     GrandStrategy,
-    OllamaPlayer,
+    LLMPlayer,
     PlayerArchetype,
     create_persona_schema,
 )
+from mad_world.mandates import PacifistUtopiaMandate
 from tests.conftest import TrivialMandate
 
 if TYPE_CHECKING:
@@ -50,7 +50,7 @@ def mock_logger() -> logging.Logger:
 
 def test_format_mandates_empty() -> None:
     player = PlayerState(name="Alpha", gdp=42, influence=3, mandates=[])
-    formatted = OllamaPlayer.format_mandates(player)
+    formatted = LLMPlayer.format_mandates(player)
     assert formatted == ""
 
 
@@ -58,7 +58,7 @@ def test_format_mandates_non_empty() -> None:
     player = PlayerState(
         name="Alpha", gdp=42, influence=3, mandates=[TrivialMandate()]
     )
-    formatted = OllamaPlayer.format_mandates(player)
+    formatted = LLMPlayer.format_mandates(player)
     assert "Your Secret Mandates:\n" in formatted
     assert (
         "- Trivial Mandate Title: Trivial Mandate Description.\n" in formatted
@@ -68,11 +68,10 @@ def test_format_mandates_non_empty() -> None:
 @pytest.fixture
 def player_config() -> LLMPlayerConfig:
     params = LLMParams(
-        token_limit=100,
+        max_tokens=100,
         context_size=200,
         temperature=0.7,
-        repeat_penalty=1.1,
-        repeat_last_n=64,
+        top_p=0.9,
     )
     return LLMPlayerConfig(
         name="Alpha",
@@ -82,10 +81,10 @@ def player_config() -> LLMPlayerConfig:
     )
 
 
-def test_ollama_player_init(
+def test_llm_player_init(
     player_config: LLMPlayerConfig, mock_logger: Any
 ) -> None:
-    player = OllamaPlayer(
+    player = LLMPlayer(
         config=player_config,
         opponent_name="Omega",
         logger=mock_logger,
@@ -94,13 +93,17 @@ def test_ollama_player_init(
     assert player.opponent_name == "Omega"
     assert player.persona == "TestPersona"
     assert player.model == "test-model"
-    assert player.prompt_options["num_predict"] == 100
+    assert player.prompt_options == {
+        "num_predict": 100,
+        "temperature": 0.7,
+        "top_p": 0.9,
+    }
     assert player.logger == mock_logger
 
 
 @pytest.fixture
 def test_player(player_config: LLMPlayerConfig, mock_logger: Any) -> Any:
-    player = OllamaPlayer(
+    player = LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
         logger=mock_logger,
@@ -225,7 +228,7 @@ async def test_start_game_elaborates_persona_if_needed(
     tmp_path: Any,
     stable_rules: GameRules,
 ) -> None:
-    player = OllamaPlayer(
+    player = LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
         log_dir=None,
@@ -266,7 +269,7 @@ async def test_start_game(
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
 
-    player = OllamaPlayer(
+    player = LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
         log_dir=log_dir,
@@ -299,7 +302,7 @@ async def test_start_game(
     assert schemas_file.exists()
 
     # Test start_game without log_base
-    player_no_log = OllamaPlayer(
+    player_no_log = LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
         log_dir=None,
@@ -318,8 +321,7 @@ async def test_retry_action_success(
         def validate_semantics(self, game: GameState, player_name: str) -> None:
             pass
 
-    class DummyResponse(ActionResponse):
-        action: DummyAction
+    class DummyResponse(ActionResponse[DummyAction]): ...
 
     test_player.client.chat.return_value.message.content = json.dumps(
         {"chain_of_thought": ["thought"], "action": {}}
@@ -343,8 +345,7 @@ async def test_retry_action_validation_error(
         def validate_semantics(self, game: GameState, player_name: str) -> None:
             pass
 
-    class DummyResponse(ActionResponse):
-        action: DummyAction
+    class DummyResponse(ActionResponse[DummyAction]): ...
 
     # Missing required 'action' field triggers ValidationError
     test_player.client.chat.return_value.message.content = json.dumps(
@@ -374,8 +375,7 @@ async def test_retry_action_semantic_error(
         def validate_semantics(self, game: GameState, player_name: str) -> None:
             raise InvalidActionError("Test semantics failed")  # noqa: TRY003
 
-    class DummyResponse(ActionResponse):
-        action: DummyAction
+    class DummyResponse(ActionResponse[DummyAction]): ...
 
     test_player.client.chat.return_value.message.content = json.dumps(
         {"chain_of_thought": ["thought"], "action": {}}

@@ -26,7 +26,7 @@ def model_field(val: Any, type_hint: Any = None) -> Any:
     if type_hint is None:
         type_hint = type(val)
     dynamic_model = create_model("DynamicModel", m=(type_hint, Field()))
-    return dynamic_model(m=val)
+    return dynamic_model.model_validate({"m": val})
 
 
 @pytest.mark.parametrize(

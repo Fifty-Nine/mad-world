@@ -34,15 +34,15 @@ class LLMParams(BaseModel):
     temperature: float = Field(
         default=0.8, description="Temperature for the LLM."
     )
-    context_size: int = Field(default=2**15, description="Context window size.")
-    token_limit: int = Field(
-        default=2**13, description="Token limit per completion."
+    top_p: float = Field(
+        default=1.0, description="Nucleus sampling probability mass."
     )
-    repeat_penalty: float = Field(
-        default=1.1, description="Repetition penalty."
+    max_tokens: int = Field(
+        default=2**13, description="Maximum tokens per completion."
     )
-    repeat_last_n: int = Field(
-        default=64, description="Repetition context size."
+    context_size: int = Field(
+        default=2**15,
+        description="Context window size used for compression ratio.",
     )
 
     @staticmethod
