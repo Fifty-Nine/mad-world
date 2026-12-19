@@ -68,11 +68,10 @@ def test_format_mandates_non_empty() -> None:
 @pytest.fixture
 def player_config() -> LLMPlayerConfig:
     params = LLMParams(
-        token_limit=100,
+        max_tokens=100,
         context_size=200,
         temperature=0.7,
-        repeat_penalty=1.1,
-        repeat_last_n=64,
+        top_p=0.9,
     )
     return LLMPlayerConfig(
         name="Alpha",
@@ -94,7 +93,11 @@ def test_ollama_player_init(
     assert player.opponent_name == "Omega"
     assert player.persona == "TestPersona"
     assert player.model == "test-model"
-    assert player.prompt_options["num_predict"] == 100
+    assert player.prompt_options == {
+        "num_predict": 100,
+        "temperature": 0.7,
+        "top_p": 0.9,
+    }
     assert player.logger == mock_logger
 
 

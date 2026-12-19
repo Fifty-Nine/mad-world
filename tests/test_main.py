@@ -346,6 +346,8 @@ def test_run_game_defaults(mock_amain: AsyncMock, tmp_path: Path) -> None:
 
     assert isinstance(alpha, LLMPlayerConfig)
     assert isinstance(omega, LLMPlayerConfig)
+    assert alpha.model == "gemma4:e4b"
+    assert omega.model == "gemma4:e4b"
     assert alpha.persona is not None
     assert omega.persona is not None
 
@@ -445,7 +447,7 @@ def test_cli_parsing_uses_model_defaults(
         "not_my_model",
         "--alpha.params.temperature",
         "2.0",
-        "--alpha.params.token_limit=1234",
+        "--alpha.params.max_tokens=1234",
         "--omega.kind",
         "llm",
         "--omega.name",
@@ -461,9 +463,8 @@ def test_cli_parsing_uses_model_defaults(
     mock_files.return_value.joinpath.return_value.read_text.return_value = (
         '{"my_model": {    "temperature": -1.0,'
         '                 "context_size": 12345,'
-        '                  "token_limit": 4321,'
-        '               "repeat_penalty": 2.0,'
-        '                "repeat_last_n": 1234 }}'
+        '                  "max_tokens": 4321,'
+        '                 "top_p": 0.9 }}'
     )
     with (
         patch("mad_world.__main__.amain", new_callable=AsyncMock) as mock_amain,
@@ -476,7 +477,7 @@ def test_cli_parsing_uses_model_defaults(
         omega = kwargs["omega_config"]
 
         assert isinstance(alpha, LLMPlayerConfig)
-        assert alpha.params == LLMParams(temperature=2.0, token_limit=1234)
+        assert alpha.params == LLMParams(temperature=2.0, max_tokens=1234)
         assert isinstance(omega, LLMPlayerConfig)
         assert omega.name == "Omega"
         assert omega.params == LLMParams(
@@ -487,9 +488,8 @@ def test_cli_parsing_uses_model_defaults(
             # The rest, however, are unspecified, so they should use the
             # model-specific defaults.
             context_size=12345,
-            token_limit=4321,
-            repeat_penalty=2.0,
-            repeat_last_n=1234,
+            max_tokens=4321,
+            top_p=0.9,
         )
 
 
@@ -513,9 +513,8 @@ def test_cli_parsing_no_user_options(
     mock_files.return_value.joinpath.return_value.read_text.return_value = (
         '{"my_model": {    "temperature": -1.0,'
         '                 "context_size": 12345,'
-        '                  "token_limit": 4321,'
-        '               "repeat_penalty": 2.0,'
-        '                "repeat_last_n": 1234 }}'
+        '                  "max_tokens": 4321,'
+        '                 "top_p": 0.9 }}'
     )
     with (
         patch("mad_world.__main__.amain", new_callable=AsyncMock) as mock_amain,
@@ -530,9 +529,8 @@ def test_cli_parsing_no_user_options(
         assert omega.params == LLMParams(
             temperature=-1.0,
             context_size=12345,
-            token_limit=4321,
-            repeat_penalty=2.0,
-            repeat_last_n=1234,
+            max_tokens=4321,
+            top_p=0.9,
         )
 
 
@@ -569,11 +567,11 @@ def test_get_explicitly_set_params() -> None:
     args = [
         "mad_world",
         "--alpha.params.temperature=0.5",
-        "--alpha.params.repeat_penalty=1.5",
+        "--alpha.params.max_tokens=1234",
     ]
     assert _get_explicitly_set_params(args, "alpha") == {
         "temperature",
-        "repeat_penalty",
+        "max_tokens",
     }
     assert _get_explicitly_set_params(args, "omega") == set()
 

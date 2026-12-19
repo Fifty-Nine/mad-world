@@ -66,13 +66,13 @@ def _make_client_with_mock() -> tuple[OpenAIClient, AsyncMock]:
 def test_params_to_openai_kwargs() -> None:
     params = LLMParams(
         temperature=0.4,
+        top_p=0.85,
         context_size=16384,
-        token_limit=2048,
-        repeat_penalty=1.25,
-        repeat_last_n=128,
+        max_tokens=2048,
     )
     assert params_to_openai_kwargs(params) == {
         "temperature": 0.4,
+        "top_p": 0.85,
         "max_completion_tokens": 2048,
     }
 
@@ -104,7 +104,7 @@ async def test_complete_without_schema() -> None:
     )
 
     messages: list[dict[str, Any]] = [{"role": "user", "content": "hi"}]
-    params = LLMParams(temperature=0.3, token_limit=512)
+    params = LLMParams(temperature=0.3, max_tokens=512)
     result = await client.complete("gpt-test", messages, params=params)
 
     assert result == Completion(
@@ -117,6 +117,7 @@ async def test_complete_without_schema() -> None:
         model="gpt-test",
         messages=messages,
         temperature=0.3,
+        top_p=1.0,
         max_completion_tokens=512,
     )
 
@@ -137,7 +138,7 @@ async def test_complete_with_schema() -> None:
     schema_obj = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
     schema_str = json.dumps(schema_obj)
     messages: list[dict[str, Any]] = [{"role": "user", "content": "status"}]
-    params = LLMParams(temperature=0.1, token_limit=100)
+    params = LLMParams(temperature=0.1, max_tokens=100)
 
     result = await client.complete(
         "gpt-test", messages, schema=schema_str, params=params
@@ -148,6 +149,7 @@ async def test_complete_with_schema() -> None:
         model="gpt-test",
         messages=messages,
         temperature=0.1,
+        top_p=1.0,
         max_completion_tokens=100,
         response_format={
             "type": "json_schema",
@@ -236,7 +238,7 @@ async def test_stream_yields_text_deltas() -> None:
 
     create_mock.return_value = _fake_chunks()
     messages: list[dict[str, Any]] = [{"role": "user", "content": "greet"}]
-    params = LLMParams(temperature=0.5, token_limit=256)
+    params = LLMParams(temperature=0.5, top_p=0.9, max_tokens=256)
 
     chunks = [
         delta
@@ -249,6 +251,7 @@ async def test_stream_yields_text_deltas() -> None:
         messages=messages,
         stream=True,
         temperature=0.5,
+        top_p=0.9,
         max_completion_tokens=256,
     )
 

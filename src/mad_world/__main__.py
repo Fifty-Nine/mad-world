@@ -130,12 +130,12 @@ def get_player(
 DEFAULT_ALPHA = LLMPlayerConfig(
     kind=PlayerKind.LLM,
     name="Norlandia",
-    model="gemma4:26b",
+    model="gemma4:e4b",
 )
 DEFAULT_OMEGA = LLMPlayerConfig(
     kind=PlayerKind.LLM,
     name="Southern Imperium",
-    model="gemma4:26b",
+    model="gemma4:e4b",
 )
 
 

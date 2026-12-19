@@ -59,7 +59,8 @@ def params_to_openai_kwargs(params: LLMParams) -> dict[str, Any]:
     """Translate applicable ``LLMParams`` fields to OpenAI request kwargs."""
     return {
         "temperature": params.temperature,
-        "max_completion_tokens": params.token_limit,
+        "top_p": params.top_p,
+        "max_completion_tokens": params.max_tokens,
     }
 
 
