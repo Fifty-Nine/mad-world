@@ -114,6 +114,20 @@ def test_resolve_connection_precedence(
     )
 
 
+def test_resolve_connection_treats_empty_values_as_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MAD_WORLD_BASE_URL", "")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openai.test/v1")
+    monkeypatch.setenv("MAD_WORLD_API_KEY", "")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
+
+    assert resolve_connection("", "") == (
+        "https://openai.test/v1",
+        "openai-key",
+    )
+
+
 def test_human_player_config_summary(human_config: HumanPlayerConfig) -> None:
     assert human_config.summarize() == "da human guy (Human)"
     assert human_config.file_name() == "da human guy-Human"

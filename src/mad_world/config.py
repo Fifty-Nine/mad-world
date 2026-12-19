@@ -29,15 +29,22 @@ def resolve_connection(
     base_url: str | None = None,
     api_key: str | None = None,
 ) -> tuple[str | None, str | None]:
-    """Resolve gateway connection settings with environment fallback."""
-    if base_url is None:
-        base_url = os.environ.get("MAD_WORLD_BASE_URL")
-    if base_url is None:
-        base_url = os.environ.get("OPENAI_BASE_URL")
-    if api_key is None:
-        api_key = os.environ.get("MAD_WORLD_API_KEY")
-    if api_key is None:
-        api_key = os.environ.get("OPENAI_API_KEY")
+    """Resolve connection settings as explicit > MAD_WORLD_* > OPENAI_*.
+
+    Empty values are treated as unset.
+    """
+    base_url = (
+        base_url
+        or os.environ.get("MAD_WORLD_BASE_URL")
+        or os.environ.get("OPENAI_BASE_URL")
+        or None
+    )
+    api_key = (
+        api_key
+        or os.environ.get("MAD_WORLD_API_KEY")
+        or os.environ.get("OPENAI_API_KEY")
+        or None
+    )
     return base_url, api_key
 
 
