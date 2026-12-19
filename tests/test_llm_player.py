@@ -147,6 +147,8 @@ def player_config() -> LLMPlayerConfig:
         persona="TestPersona",
         model="test-model",
         params=params,
+        base_url="https://gw.test/v1",
+        api_key="test-secret-key",
     )
 
 
@@ -350,7 +352,9 @@ async def test_start_game(
     mock_logger: Any,
     tmp_path: Any,
     stable_rules: GameRules,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger="test_logger")
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
 
@@ -383,6 +387,8 @@ async def test_start_game(
     # Check log files
     settings_file = log_dir / "Alpha.model-settings.json"
     assert settings_file.exists()
+    assert "test-secret-key" not in settings_file.read_text()
+    assert "test-secret-key" not in caplog.text
 
     schemas_file = log_dir / "Alpha.schemas.json.gz"
     assert schemas_file.exists()

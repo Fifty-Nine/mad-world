@@ -21,6 +21,7 @@ from mad_world.config import (
     PlayerConfig,
     PlayerKind,
     TrivialPlayerConfig,
+    resolve_connection,
 )
 from mad_world.core import GameState, format_results, game_loop
 from mad_world.hooks import GameLoopCallback, GameLoopHook
@@ -119,12 +120,13 @@ def get_player(
         return trivial_player
 
     assert isinstance(config, LLMPlayerConfig)
+    base_url, api_key = resolve_connection(config.base_url, config.api_key)
     return LLMPlayer(
         config=config,
         opponent_name=opponent_name,
         log_dir=log_dir,
         compression_threshold=0.75,
-        client=OpenAIClient(),
+        client=OpenAIClient(base_url=base_url, api_key=api_key),
         logger=logger,
     )
 
