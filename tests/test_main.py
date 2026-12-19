@@ -346,6 +346,8 @@ def test_run_game_defaults(mock_amain: AsyncMock, tmp_path: Path) -> None:
 
     assert isinstance(alpha, LLMPlayerConfig)
     assert isinstance(omega, LLMPlayerConfig)
+    assert alpha.model == "gemma4:e4b"
+    assert omega.model == "gemma4:e4b"
     assert alpha.persona is not None
     assert omega.persona is not None
 
