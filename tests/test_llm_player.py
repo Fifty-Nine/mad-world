@@ -29,6 +29,7 @@ from mad_world.events import (
     PlayerActor,
     SystemActor,
 )
+from mad_world.llm_client import Completion, LLMClient
 from mad_world.llm_player import (
     ActionResponse,
     GrandStrategy,
@@ -40,7 +41,75 @@ from mad_world.mandates import PacifistUtopiaMandate
 from tests.conftest import TrivialMandate
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from mad_world.rules import GameRules
+
+
+class FakeClient:
+    """In-test ``LLMClient`` implementation returning ``Completion`` objects."""
+
+    def __init__(self, responses: list[Completion] | None = None) -> None:
+        self.responses: list[Completion] = list(responses or [])
+        self.calls: list[dict[str, Any]] = []
+        self.default_response = Completion(
+            content="",
+            prompt_tokens=0,
+            completion_tokens=0,
+            finish_reason="stop",
+        )
+
+    @property
+    def call_count(self) -> int:
+        return len(self.calls)
+
+    def reset(self) -> None:
+        self.calls.clear()
+        self.responses.clear()
+
+    def set_content(
+        self,
+        content: str,
+        *,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+        finish_reason: str | None = "stop",
+    ) -> None:
+        self.default_response = Completion(
+            content=content,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            finish_reason=finish_reason,
+        )
+
+    async def complete(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        *,
+        schema: str | None = None,
+        params: LLMParams,
+    ) -> Completion:
+        self.calls.append(
+            {
+                "model": model,
+                "messages": list(messages),
+                "schema": schema,
+                "params": params,
+            }
+        )
+        if self.responses:
+            return self.responses.pop(0)
+        return self.default_response
+
+    def stream(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        *,
+        params: LLMParams,
+    ) -> AsyncIterator[str]:
+        raise NotImplementedError
 
 
 @pytest.fixture
@@ -84,73 +153,85 @@ def player_config() -> LLMPlayerConfig:
 def test_llm_player_init(
     player_config: LLMPlayerConfig, mock_logger: Any
 ) -> None:
+    fake_client: LLMClient = FakeClient()
     player = LLMPlayer(
         config=player_config,
         opponent_name="Omega",
+        client=fake_client,
         logger=mock_logger,
     )
     assert player.name == "Alpha"
     assert player.opponent_name == "Omega"
     assert player.persona == "TestPersona"
     assert player.model == "test-model"
-    assert player.prompt_options == {
-        "num_predict": 100,
-        "temperature": 0.7,
-        "top_p": 0.9,
-    }
+    assert player.client is fake_client
+    assert player.params == player_config.params
     assert player.logger == mock_logger
 
 
 @pytest.fixture
-def test_player(player_config: LLMPlayerConfig, mock_logger: Any) -> Any:
-    player = LLMPlayer(
+def fake_client() -> FakeClient:
+    return FakeClient()
+
+
+@pytest.fixture
+def test_player(
+    player_config: LLMPlayerConfig,
+    fake_client: FakeClient,
+    mock_logger: Any,
+) -> LLMPlayer:
+    return LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
+        client=fake_client,
         logger=mock_logger,
     )
-    player.client = AsyncMock()
-    return player
 
 
 @pytest.mark.asyncio
-async def test_elaborate_persona(test_player: Any) -> None:
+async def test_elaborate_persona(
+    test_player: LLMPlayer, fake_client: FakeClient
+) -> None:
 
     test_player.persona = "Earnest Pacifist"
-    test_player.client.chat.return_value.message.content = json.dumps(
-        {
-            "00_persona_seed": "Earnest Pacifist",
-            "01_character_description": "He is a detailed pacifist.",
-            "02_character_instructions": "Do things pacifistly.",
-            "03_archetype": PlayerArchetype.PRESERVATIONIST.value,
-            "99_name": "General Pacifisto",
-        }
+    fake_client.set_content(
+        json.dumps(
+            {
+                "00_persona_seed": "Earnest Pacifist",
+                "01_character_description": "He is a detailed pacifist.",
+                "02_character_instructions": "Do things pacifistly.",
+                "03_archetype": PlayerArchetype.PRESERVATIONIST.value,
+                "99_name": "General Pacifisto",
+            }
+        )
     )
     await test_player.elaborate_persona()
-    assert test_player.client.chat.call_count == 1
+    assert fake_client.call_count == 1
+    assert fake_client.calls[0]["messages"][0]["role"] == "user"
     assert "He is a detailed pacifist." in test_player.persona
     assert "General Pacifisto" in test_player.persona
     assert test_player.character_description == "He is a detailed pacifist."
 
     # Test JSON parse error recovery (should just ignore and not crash)
     test_player.persona = "Earnest Pacifist"
-    test_player.client.chat.reset_mock()
-    test_player.client.chat.return_value.message.content = "Invalid JSON"
+    fake_client.reset()
+    fake_client.set_content("Invalid JSON")
     await test_player.elaborate_persona()
-    assert test_player.client.chat.call_count == 3
+    assert fake_client.call_count == 3
     # Persona remains unelaborated
     assert test_player.persona == "Earnest Pacifist"
 
     # Test when already elaborated
-    test_player.client.chat.reset_mock()
+    fake_client.reset()
     test_player.persona = "Already\n\nElaborated"
     await test_player.elaborate_persona()
-    assert test_player.client.chat.call_count == 0
+    assert fake_client.call_count == 0
 
     # Test when None
-    test_player.client.chat.reset_mock()
+    fake_client.reset()
     test_player.persona = None
     await test_player.elaborate_persona()
-    assert test_player.client.chat.call_count == 0
+    assert fake_client.call_count == 0
 
 
 def test_elaborated_persona_schema_type() -> None:
@@ -178,47 +259,49 @@ def test_elaborated_persona_schema_type() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_description(test_player: Any) -> None:
+async def test_get_description(
+    test_player: LLMPlayer, fake_client: FakeClient
+) -> None:
     # Test when persona is trivial and not yet elaborated
     test_player.persona = "Earnest Pacifist"
     test_player.character_description = None
-    test_player.client.chat.return_value.message.content = json.dumps(
-        {
-            "00_persona_seed": "Earnest Pacifist",
-            "01_character_description": "A calm pacifist.",
-            "02_character_instructions": "Be calm.",
-            "03_archetype": PlayerArchetype.PRESERVATIONIST.value,
-            "99_name": "General Peace",
-        }
+    fake_client.set_content(
+        json.dumps(
+            {
+                "00_persona_seed": "Earnest Pacifist",
+                "01_character_description": "A calm pacifist.",
+                "02_character_instructions": "Be calm.",
+                "03_archetype": PlayerArchetype.PRESERVATIONIST.value,
+                "99_name": "General Peace",
+            }
+        )
     )
-    # By mocking out the elaboration part returning early or something?
-    # Actually wait, elaborate_persona modifies self.persona as well.
     desc = await test_player.get_description()
     assert "A calm pacifist." in desc
     assert test_player.character_description == "A calm pacifist."
-    assert test_player.client.chat.call_count == 1
+    assert fake_client.call_count == 1
 
     # Test when persona is already elaborated (character_description is set)
-    test_player.client.chat.reset_mock()
+    fake_client.reset()
     desc = await test_player.get_description()
     assert "A calm pacifist." in desc
-    assert test_player.client.chat.call_count == 0
+    assert fake_client.call_count == 0
 
     # Test when persona is not trivial
-    test_player.client.chat.reset_mock()
+    fake_client.reset()
     test_player.persona = "Already\nElaborated"
     test_player.character_description = None
     desc = await test_player.get_description()
     assert desc == "Already\nElaborated"
-    assert test_player.client.chat.call_count == 0
+    assert fake_client.call_count == 0
 
     # Test when persona is None
-    test_player.client.chat.reset_mock()
+    fake_client.reset()
     test_player.persona = None
     test_player.character_description = None
     desc = await test_player.get_description()
     assert "A secretive leader about which" in desc
-    assert test_player.client.chat.call_count == 0
+    assert fake_client.call_count == 0
 
 
 @pytest.mark.asyncio
@@ -228,10 +311,23 @@ async def test_start_game_elaborates_persona_if_needed(
     tmp_path: Any,
     stable_rules: GameRules,
 ) -> None:
+    fake_client = FakeClient()
+    fake_client.set_content(
+        json.dumps(
+            {
+                "00_persona_seed": "Earnest Pacifist",
+                "01_character_description": "A calm pacifist.",
+                "02_character_instructions": "Be calm.",
+                "03_archetype": PlayerArchetype.PRESERVATIONIST.value,
+                "99_name": "General Peace",
+            }
+        )
+    )
     player = LLMPlayer(
         config=player_config,
         opponent_name="Opponent",
         log_dir=None,
+        client=fake_client,
         logger=mock_logger,
     )
     player.persona = "Earnest Pacifist"
@@ -242,19 +338,8 @@ async def test_start_game_elaborates_persona_if_needed(
     mock_game.players = {"Alpha": MagicMock(), "Opponent": opponent_mock}
     mock_game.rules = stable_rules
 
-    player.client = MagicMock()
-    player.client.chat = AsyncMock()
-    player.client.chat.return_value.message.content = json.dumps(
-        {
-            "00_persona_seed": "Earnest Pacifist",
-            "01_character_description": "A calm pacifist.",
-            "02_character_instructions": "Be calm.",
-            "03_archetype": PlayerArchetype.PRESERVATIONIST.value,
-            "99_name": "General Peace",
-        }
-    )
     await player.start_game(mock_game)
-    assert player.client.chat.call_count == 1
+    assert fake_client.call_count == 1
     assert player.character_description is not None
     assert "A calm pacifist." in player.character_description
 
@@ -273,6 +358,7 @@ async def test_start_game(
         config=player_config,
         opponent_name="Opponent",
         log_dir=log_dir,
+        client=FakeClient(),
         logger=mock_logger,
     )
 
@@ -306,15 +392,15 @@ async def test_start_game(
         config=player_config,
         opponent_name="Opponent",
         log_dir=None,
+        client=FakeClient(),
         logger=mock_logger,
     )
-    player_no_log.client = AsyncMock()
     await player_no_log.start_game(mock_game)
 
 
 @pytest.mark.asyncio
 async def test_retry_action_success(
-    test_player: Any, basic_game: GameState
+    test_player: LLMPlayer, fake_client: FakeClient, basic_game: GameState
 ) -> None:
 
     class DummyAction(BaseAction):
@@ -323,11 +409,11 @@ async def test_retry_action_success(
 
     class DummyResponse(ActionResponse[DummyAction]): ...
 
-    test_player.client.chat.return_value.message.content = json.dumps(
-        {"chain_of_thought": ["thought"], "action": {}}
+    fake_client.set_content(
+        json.dumps({"chain_of_thought": ["thought"], "action": {}}),
+        prompt_tokens=10,
+        completion_tokens=10,
     )
-    test_player.client.chat.return_value.prompt_eval_count = 10
-    test_player.client.chat.return_value.eval_count = 10
 
     test_player.messages = []
 
@@ -338,7 +424,7 @@ async def test_retry_action_success(
 
 @pytest.mark.asyncio
 async def test_retry_action_validation_error(
-    test_player: Any, basic_game: GameState
+    test_player: LLMPlayer, fake_client: FakeClient, basic_game: GameState
 ) -> None:
 
     class DummyAction(BaseAction):
@@ -348,9 +434,7 @@ async def test_retry_action_validation_error(
     class DummyResponse(ActionResponse[DummyAction]): ...
 
     # Missing required 'action' field triggers ValidationError
-    test_player.client.chat.return_value.message.content = json.dumps(
-        {"chain_of_thought": ["thought"]}
-    )
+    fake_client.set_content(json.dumps({"chain_of_thought": ["thought"]}))
 
     test_player.messages = []
 
@@ -358,7 +442,7 @@ async def test_retry_action_validation_error(
         DummyResponse, basic_game, retries=2
     )
     assert response is None
-    assert test_player.client.chat.call_count == 2
+    assert fake_client.call_count == 2
 
     # System errors added to history
     assert len(test_player.messages) == 2
@@ -368,7 +452,7 @@ async def test_retry_action_validation_error(
 
 @pytest.mark.asyncio
 async def test_retry_action_semantic_error(
-    test_player: Any, basic_game: GameState
+    test_player: LLMPlayer, fake_client: FakeClient, basic_game: GameState
 ) -> None:
 
     class DummyAction(BaseAction):
@@ -377,8 +461,8 @@ async def test_retry_action_semantic_error(
 
     class DummyResponse(ActionResponse[DummyAction]): ...
 
-    test_player.client.chat.return_value.message.content = json.dumps(
-        {"chain_of_thought": ["thought"], "action": {}}
+    fake_client.set_content(
+        json.dumps({"chain_of_thought": ["thought"], "action": {}})
     )
 
     test_player.messages = []
@@ -387,7 +471,7 @@ async def test_retry_action_semantic_error(
         DummyResponse, basic_game, retries=2
     )
     assert response is None
-    assert test_player.client.chat.call_count == 2
+    assert fake_client.call_count == 2
 
     assert len(test_player.messages) == 2
     assert test_player.messages[0]["role"] == "system"
@@ -397,15 +481,18 @@ async def test_retry_action_semantic_error(
 
 @pytest.mark.asyncio
 async def test_check_and_compress(
-    test_player: Any, basic_game: GameState
+    test_player: LLMPlayer, fake_client: FakeClient, basic_game: GameState
 ) -> None:
     # Force compression
     test_player.compression_threshold = 0.5
     test_player.params.context_size = 100
 
-    mock_response_obj = MagicMock()
-    mock_response_obj.prompt_eval_count = 60
-    mock_response_obj.eval_count = 10
+    completion = Completion(
+        content="{}",
+        prompt_tokens=60,
+        completion_tokens=10,
+        finish_reason="stop",
+    )
 
     test_player.messages = [
         {"role": "system", "content": "original system"},
@@ -413,12 +500,13 @@ async def test_check_and_compress(
         {"role": "assistant", "content": "world"},
     ]
 
-    # Mock compression chat response
-    test_player.client.chat.return_value.message.content = "summarized history"
+    # Mock compression completion response
+    fake_client.set_content("summarized history")
 
-    await test_player._check_and_compress(mock_response_obj, basic_game)
+    await test_player._check_and_compress(completion, basic_game)
 
-    assert test_player.client.chat.call_count == 1
+    assert fake_client.call_count == 1
+    assert fake_client.calls[0]["schema"] is None
 
     assert len(test_player.messages) == 2
     assert test_player.messages[0]["content"] == "original system"
@@ -430,26 +518,29 @@ async def test_check_and_compress(
         {"role": "user", "content": "hello"},
         {"role": "assistant", "content": "world"},
     ]
-    test_player.client.chat.return_value.message.content = ""
-    await test_player._check_and_compress(mock_response_obj, basic_game)
+    fake_client.set_content("")
+    await test_player._check_and_compress(completion, basic_game)
     assert "Oops!" in test_player.messages[1]["content"]
-    assert test_player.client.chat.call_count == 2
+    assert fake_client.call_count == 2
 
 
 @pytest.mark.asyncio
 async def test_check_and_compress_no_compression(
-    test_player: Any, basic_game: GameState
+    test_player: LLMPlayer, fake_client: FakeClient, basic_game: GameState
 ) -> None:
     test_player.compression_threshold = 0.9
     test_player.params.context_size = 100
 
-    mock_response_obj = MagicMock()
-    mock_response_obj.prompt_eval_count = 10
-    mock_response_obj.eval_count = 10
+    completion = Completion(
+        content="{}",
+        prompt_tokens=10,
+        completion_tokens=10,
+        finish_reason="stop",
+    )
 
-    await test_player._check_and_compress(mock_response_obj, basic_game)
+    await test_player._check_and_compress(completion, basic_game)
 
-    assert test_player.client.chat.call_count == 0
+    assert fake_client.call_count == 0
 
 
 def test_first_strike_warning(test_player: Any, basic_game: GameState) -> None:
@@ -887,22 +978,26 @@ async def test_crisis(test_player: Any, basic_game: GameState) -> None:
 
 @pytest.mark.asyncio
 async def test_game_over(
-    test_player: Any, basic_game: GameState, tmp_path: Any
+    test_player: LLMPlayer,
+    fake_client: FakeClient,
+    basic_game: GameState,
+    tmp_path: Any,
 ) -> None:
     test_player.log_base = tmp_path / "test_player"
-    test_player.client.chat.return_value.message.content = "AAR Output"
+    fake_client.set_content("AAR Output")
 
     await test_player.game_over(
         basic_game, test_player.name, GameOverReason.ECONOMIC_VICTORY
     )
-    assert test_player.client.chat.call_count == 1
+    assert fake_client.call_count == 1
+    assert fake_client.calls[0]["schema"] is None
     assert "AAR Output" in test_player.messages[-1]["content"]
 
-    test_player.client.chat.reset_mock()
+    fake_client.reset()
     await test_player.game_over(
         basic_game, "Opponent", GameOverReason.WORLD_DESTROYED
     )
-    assert test_player.client.chat.call_count == 1
+    assert fake_client.call_count == 1
 
     assert test_player.log_base.with_suffix(".messages.gz").exists()
 

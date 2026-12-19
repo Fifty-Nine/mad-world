@@ -13,7 +13,6 @@ from typing import (
     override,
 )
 
-import ollama
 from pydantic import (
     BaseModel,
     Field,
@@ -61,6 +60,7 @@ if TYPE_CHECKING:
     from mad_world.crises import GenericCrisis
     from mad_world.effects import BaseEffect
     from mad_world.events import GameEvent, LoggedEvent
+    from mad_world.llm_client import Completion, LLMClient
     from mad_world.rules import OperationDefinition
 
 
@@ -526,20 +526,16 @@ class LLMPlayer(GamePlayer):
         log_dir: Path | None = None,
         compression_threshold: float = 0.75,
         *,
+        client: LLMClient,
         logger: logging.Logger,
     ) -> None:
         super().__init__(config.name)
         self.opponent_name = opponent_name
         self.persona = config.persona
         self.model = config.model
-        self.client = ollama.AsyncClient()
-        self.messages: list[dict[str, str]] = []
+        self.client = client
+        self.messages: list[dict[str, Any]] = []
         self.params = config.params
-        self.prompt_options = {
-            "num_predict": config.params.max_tokens,
-            "temperature": config.params.temperature,
-            "top_p": config.params.top_p,
-        }
         self.grand_strategy: GrandStrategy | None = None
         self.log_base = (
             log_dir / f"{self.name}" if log_dir is not None else None
@@ -606,7 +602,9 @@ class LLMPlayer(GamePlayer):
         elaboration_prompt += schema.prompt_schema()
         retries = 3
 
-        messages = [{"role": "system", "content": elaboration_prompt}]
+        messages: list[dict[str, Any]] = [
+            {"role": "user", "content": elaboration_prompt}
+        ]
 
         elaborated = await self.retry_prompt(
             response_model=schema,
@@ -926,17 +924,16 @@ class LLMPlayer(GamePlayer):
         self,
         response_model: type[T],
         log_header: str,
-        messages: list[dict[str, str]],
-    ) -> tuple[T, ollama.ChatResponse]:
-        schema = response_model.format_schema()
-        result_obj = await self.client.chat(
+        messages: list[dict[str, Any]],
+    ) -> tuple[T, Completion]:
+        schema = json.dumps(response_model.format_schema())
+        result_obj = await self.client.complete(
             model=self.model,
             messages=messages,
-            format=schema,
-            options=self.prompt_options,
-            think=False,
+            schema=schema,
+            params=self.params,
         )
-        result = result_obj.message.content
+        result = result_obj.content
 
         try:
             response = response_model.model_validate_json(
@@ -947,7 +944,7 @@ class LLMPlayer(GamePlayer):
                 "%s\n%s\n%s\n",
                 wrap_text(f"{log_header}Failed: {e}"),
                 f"Model Response: {result}",
-                f"Model done reason: {result_obj.done_reason}\n",
+                f"Model finish reason: {result_obj.finish_reason}\n",
             )
             messages.append(
                 {
@@ -982,7 +979,7 @@ class LLMPlayer(GamePlayer):
             self.messages.append(
                 {
                     "role": "assistant",
-                    "content": result_obj.message.content or "",
+                    "content": result_obj.content,
                 },
             )
 
@@ -1021,7 +1018,7 @@ class LLMPlayer(GamePlayer):
         self,
         response_model: type[T],
         log_header: str,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         retries: int = 3,
     ) -> T | None:
         result = await aretry(
@@ -1099,14 +1096,13 @@ class LLMPlayer(GamePlayer):
             {"role": "system", "content": compression_prompt},
         ]
 
-        summary_response = await self.client.chat(
+        summary_response = await self.client.complete(
             model=self.model,
             messages=temp_messages,
-            options=self.prompt_options,
-            think=False,
+            params=self.params,
         )
 
-        summary = summary_response.message.content or ""
+        summary = summary_response.content
 
         if not summary:
             self.logger.warning(
@@ -1145,11 +1141,11 @@ class LLMPlayer(GamePlayer):
 
     async def _check_and_compress(
         self,
-        response_obj: ollama.ChatResponse,
+        response_obj: Completion,
         game: GameState,
     ) -> None:
-        total_tokens = (response_obj.prompt_eval_count or 0) + (
-            response_obj.eval_count or 0
+        total_tokens = (
+            response_obj.prompt_tokens + response_obj.completion_tokens
         )
 
         usage = total_tokens / self.params.context_size
@@ -1629,18 +1625,17 @@ class LLMPlayer(GamePlayer):
             "Limit your output strictly to 2-3 paragraphs."
         )
         self.add_prompt(prompt, GamePhase.END)
-        result = await self.client.chat(
+        result = await self.client.complete(
             model=self.model,
             messages=self.messages,
-            options=self.prompt_options,
-            think=False,
+            params=self.params,
         )
         self.messages.append(
-            {"role": "assistant", "content": result.message.content or ""},
+            {"role": "assistant", "content": result.content},
         )
 
         self.logger.debug(
-            wrap_text(f"==== {self.name} AAR ====\n{result.message.content}"),
+            wrap_text(f"==== {self.name} AAR ====\n{result.content}"),
         )
 
         if self.log_base is None:
