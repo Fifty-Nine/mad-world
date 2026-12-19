@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 import openai
@@ -20,6 +21,20 @@ _TRANSPORT_ERRORS = (
     openai.AuthenticationError,
     openai.APIStatusError,
 )
+
+
+@dataclass(frozen=True)
+class TextDelta:
+    """A delta of answer text in a streamed completion."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class ReasoningDelta:
+    """A delta of chain-of-thought reasoning in a streamed completion."""
+
+    text: str
 
 
 class LLMClientError(Exception):
@@ -53,7 +68,7 @@ class LLMClient(Protocol):
         messages: list[dict[str, Any]],
         *,
         params: LLMParams,
-    ) -> AsyncIterator[str]: ...
+    ) -> AsyncIterator[TextDelta | ReasoningDelta]: ...
 
 
 def params_to_openai_kwargs(params: LLMParams) -> dict[str, Any]:
@@ -65,10 +80,20 @@ def params_to_openai_kwargs(params: LLMParams) -> dict[str, Any]:
     }
 
 
-async def _iter_text_deltas(response_stream: Any) -> AsyncIterator[str]:
+async def _iter_stream_deltas(
+    response_stream: Any,
+) -> AsyncIterator[TextDelta | ReasoningDelta]:
     async for chunk in response_stream:
-        if chunk.choices and (delta := chunk.choices[0].delta.content):
-            yield delta
+        if not chunk.choices:
+            continue
+        delta = chunk.choices[0].delta
+        if content := delta.content:
+            yield TextDelta(text=content)
+        elif reasoning := (
+            getattr(delta, "reasoning_content", None)
+            or getattr(delta, "reasoning", None)
+        ):
+            yield ReasoningDelta(text=reasoning)
 
 
 class OpenAIClient:
@@ -140,7 +165,7 @@ class OpenAIClient:
         messages: list[dict[str, Any]],
         *,
         params: LLMParams,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[TextDelta | ReasoningDelta]:
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -151,7 +176,7 @@ class OpenAIClient:
             response_stream = await self._client.chat.completions.create(
                 **kwargs
             )
-            async for delta in _iter_text_deltas(response_stream):
+            async for delta in _iter_stream_deltas(response_stream):
                 yield delta
         except _TRANSPORT_ERRORS as e:
             msg = f"LLM stream request failed for model {model!r}"
