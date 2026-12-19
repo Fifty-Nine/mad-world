@@ -53,7 +53,8 @@ Instructions:
 EOF
 
 systemd-run --user --scope --quiet --property=RuntimeMaxSec=180s \
-  pi --model ollama-cloud/glm-5.3-flash \
+  pi --model google-flex/gemini-4-hydrogen \
+    --provider aperture \
     --session-id "review-${slug}-v1" \
     -a \
     --tools read,grep,find,ls,tool_search \
