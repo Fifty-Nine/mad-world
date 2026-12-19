@@ -177,6 +177,89 @@ def test_get_player(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("explicit_base", "explicit_key", "env", "expected"),
+    [
+        (None, None, {}, (None, None)),
+        (
+            None,
+            None,
+            {
+                "MAD_WORLD_BASE_URL": "https://mw.test/v1",
+                "MAD_WORLD_API_KEY": "mw-key",
+            },
+            ("https://mw.test/v1", "mw-key"),
+        ),
+        (
+            None,
+            None,
+            {
+                "OPENAI_BASE_URL": "https://openai.test/v1",
+                "OPENAI_API_KEY": "openai-key",
+            },
+            ("https://openai.test/v1", "openai-key"),
+        ),
+        (
+            None,
+            None,
+            {
+                "MAD_WORLD_BASE_URL": "https://mw.test/v1",
+                "MAD_WORLD_API_KEY": "mw-key",
+                "OPENAI_BASE_URL": "https://openai.test/v1",
+                "OPENAI_API_KEY": "openai-key",
+            },
+            ("https://mw.test/v1", "mw-key"),
+        ),
+        (
+            "https://explicit.test/v1",
+            "explicit-key",
+            {
+                "MAD_WORLD_BASE_URL": "https://mw.test/v1",
+                "MAD_WORLD_API_KEY": "mw-key",
+                "OPENAI_BASE_URL": "https://openai.test/v1",
+                "OPENAI_API_KEY": "openai-key",
+            },
+            ("https://explicit.test/v1", "explicit-key"),
+        ),
+    ],
+)
+def test_get_player_connection_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    explicit_base: str | None,
+    explicit_key: str | None,
+    env: dict[str, str],
+    expected: tuple[str | None, str | None],
+) -> None:
+    for var in (
+        "MAD_WORLD_BASE_URL",
+        "MAD_WORLD_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_API_KEY",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    for var, value in env.items():
+        monkeypatch.setenv(var, value)
+
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    with patch("mad_world.__main__.OpenAIClient") as mock_client:
+        get_player(
+            LLMPlayerConfig(
+                name="Alpha",
+                model="gemma3:12b",
+                base_url=explicit_base,
+                api_key=explicit_key,
+            ),
+            "Omega",
+            log_dir,
+            logging.getLogger(__name__),
+        )
+    mock_client.assert_called_once_with(
+        base_url=expected[0], api_key=expected[1]
+    )
+
+
 @pytest.mark.asyncio
 @patch("mad_world.__main__.game_loop", new_callable=AsyncMock)
 async def test_amain_success(mock_game_loop: AsyncMock, tmp_path: Path) -> None:
@@ -394,6 +477,36 @@ def test_cli_parsing(tmp_path: Path) -> None:
         assert isinstance(omega, TrivialPlayerConfig)
         assert omega.name == "TrivOmega"
         assert omega.bot_name == "Pacifist"
+
+
+def test_cli_parsing_llm_connection(tmp_path: Path) -> None:
+    argv = [
+        "mad_world",
+        "--alpha.name",
+        "HumAlpha",
+        "--alpha.model",
+        "ModelA",
+        "--alpha.base_url",
+        "https://gw.test/v1",
+        "--alpha.api_key",
+        "cli-secret",
+        "--omega.name",
+        "TrivOmega",
+        "--omega.model",
+        "ModelB",
+        "--log_dir",
+        str(tmp_path),
+    ]
+    with (
+        patch("mad_world.__main__.amain", new_callable=AsyncMock) as mock_amain,
+        patch("sys.argv", argv),
+    ):
+        main()
+        assert mock_amain.called
+        alpha = mock_amain.call_args.kwargs["alpha_config"]
+        assert isinstance(alpha, LLMPlayerConfig)
+        assert alpha.base_url == "https://gw.test/v1"
+        assert alpha.api_key == "cli-secret"
 
 
 @pytest.mark.xfail(
