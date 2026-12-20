@@ -10,12 +10,8 @@ from typing import TYPE_CHECKING
 import click
 
 from mad_world.config import LLMParams, resolve_connection
-from mad_world.llm_client import (
-    LLMClient,
-    LLMClientError,
-    OpenAIClient,
-    TextDelta,
-)
+from mad_world.llm_client import LLMClient, LLMClientError, OpenAIClient
+from mad_world.llm_ui import render_stream
 
 if TYPE_CHECKING:
     from typing import Any
@@ -29,10 +25,13 @@ async def _stream_summary(
     model: str,
     messages: list[dict[str, Any]],
     params: LLMParams,
+    *,
+    show_reasoning: bool,
 ) -> None:
-    async for delta in client.stream(model, messages, params=params):
-        if isinstance(delta, TextDelta):
-            click.echo(delta.text, nl=False)
+    await render_stream(
+        client.stream(model, messages, params=params),
+        show_reasoning=show_reasoning,
+    )
 
 
 def summarize_log(
@@ -41,6 +40,8 @@ def summarize_log(
     base_url: str | None = None,
     api_key: str | None = None,
     params: LLMParams | None = None,
+    *,
+    show_reasoning: bool = False,
 ) -> int:
     """Run the summarizer on the given log file."""
     try:
@@ -114,7 +115,15 @@ def summarize_log(
         llm_params = params
 
     try:
-        asyncio.run(_stream_summary(client, model, messages, llm_params))
+        asyncio.run(
+            _stream_summary(
+                client,
+                model,
+                messages,
+                llm_params,
+                show_reasoning=show_reasoning,
+            )
+        )
     except LLMClientError as e:
         detail = f"{e}: {e.__cause__}" if e.__cause__ is not None else str(e)
         click.secho(
@@ -154,11 +163,19 @@ def summarize_log(
         "environment variable, then OPENAI_API_KEY."
     ),
 )
+@click.option(
+    "--show-reasoning",
+    is_flag=True,
+    default=False,
+    help="Display model reasoning as it is generated.",
+)
 def main(
     log_file: Path,
     model: str,
     base_url: str | None = None,
     api_key: str | None = None,
+    *,
+    show_reasoning: bool = False,
 ) -> None:
     """
     Summarize a Mad World debug log using an OpenAI-compatible gateway.
@@ -170,6 +187,7 @@ def main(
                 model,
                 base_url=base_url,
                 api_key=api_key,
+                show_reasoning=show_reasoning,
             )
         )
     except (KeyboardInterrupt, EOFError):

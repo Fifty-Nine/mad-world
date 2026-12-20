@@ -119,6 +119,64 @@ def test_summarize_log_success(
     assert "ignored reasoning" not in captured.out
 
 
+def test_summarize_log_show_reasoning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_file = tmp_path / "log.txt"
+    log_file.write_text("Line 1")
+
+    client = FakeStreamClient(
+        deltas=[
+            ReasoningDelta(text="thinking"),
+            TextDelta(text="Summary"),
+        ]
+    )
+
+    with patch("mad_world.log_summarizer.OpenAIClient", return_value=client):
+        result = summarize_log(log_file, "model", show_reasoning=True)
+
+    assert result == 0
+    out = capsys.readouterr().out
+    assert out.endswith("\nthinking\nSummary\n")
+
+
+def test_summarize_log_streams_reasoning_incrementally(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_file = tmp_path / "log.txt"
+    log_file.write_text("Line 1")
+    snapshots: list[str] = []
+
+    class IncrementalClient(FakeStreamClient):
+        def stream(
+            self,
+            model: str,
+            messages: list[dict[str, Any]],
+            *,
+            params: LLMParams,
+        ) -> AsyncIterator[TextDelta | ReasoningDelta]:
+            self.calls.append(
+                {"model": model, "messages": messages, "params": params}
+            )
+
+            async def agen() -> AsyncIterator[TextDelta | ReasoningDelta]:
+                yield ReasoningDelta(text="first")
+                snapshots.append(capsys.readouterr().out)
+                yield ReasoningDelta(text="second")
+                snapshots.append(capsys.readouterr().out)
+
+            return agen()
+
+    client = IncrementalClient()
+    with patch("mad_world.log_summarizer.OpenAIClient", return_value=client):
+        result = summarize_log(log_file, "model", show_reasoning=True)
+
+    assert result == 0
+    assert "first" in snapshots[0]
+    assert "second" not in snapshots[0]
+    assert snapshots[1] == "second"
+
+
 def test_summarize_log_uses_env_connection_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -233,6 +291,7 @@ def test_main_default_model_and_options(tmp_path: Path) -> None:
         "gemma4:e4b",
         base_url=None,
         api_key=None,
+        show_reasoning=False,
     )
 
 
@@ -255,6 +314,7 @@ def test_main_success(tmp_path: Path) -> None:
                 "https://gw.test/v1",
                 "--api-key",
                 "secret",
+                "--show-reasoning",
             ],
         )
         assert result.exit_code == 0
@@ -263,6 +323,7 @@ def test_main_success(tmp_path: Path) -> None:
             "mymodel",
             base_url="https://gw.test/v1",
             api_key="secret",
+            show_reasoning=True,
         )
 
 
@@ -273,6 +334,7 @@ def test_main_help_reflects_gateway_options() -> None:
     assert "gemma4:e4b" in result.output
     assert "--base-url" in result.output
     assert "--api-key" in result.output
+    assert "--show-reasoning" in result.output
     assert "--ollama-host" not in result.output
     assert "--context-size" not in result.output
 
