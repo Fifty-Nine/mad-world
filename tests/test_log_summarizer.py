@@ -174,6 +174,27 @@ def test_summarize_log_client_error(
     assert "Failed to communicate with the LLM: mock error" in captured.err
 
 
+def test_summarize_log_client_error_includes_cause(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_file = tmp_path / "log.txt"
+    log_file.write_text("Line 1")
+
+    error = LLMClientError("stream failed")
+    error.__cause__ = RuntimeError("connection refused")
+    client = FakeStreamClient(exc=error)
+
+    with patch("mad_world.log_summarizer.OpenAIClient", return_value=client):
+        result = summarize_log(log_file, "model")
+
+    assert result == 1
+    captured = capsys.readouterr()
+    assert (
+        "Failed to communicate with the LLM: "
+        "stream failed: connection refused" in captured.err
+    )
+
+
 def test_main_default_model_and_options(tmp_path: Path) -> None:
     """Test main command defaults."""
     log_file = tmp_path / "log.txt"

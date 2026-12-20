@@ -103,8 +103,9 @@ def summarize_log(
     try:
         asyncio.run(_stream_summary(client, model, messages, llm_params))
     except LLMClientError as e:
+        detail = f"{e}: {e.__cause__}" if e.__cause__ is not None else str(e)
         click.secho(
-            f"\nFailed to communicate with the LLM: {e}",
+            f"\nFailed to communicate with the LLM: {detail}",
             fg="red",
             err=True,
         )
