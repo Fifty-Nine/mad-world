@@ -2,18 +2,42 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
-import ollama
+
+from mad_world.config import LLMParams, resolve_connection
+from mad_world.llm_client import (
+    LLMClient,
+    LLMClientError,
+    OpenAIClient,
+    TextDelta,
+)
+
+if TYPE_CHECKING:
+    from typing import Any
+
+
+async def _stream_summary(
+    client: LLMClient,
+    model: str,
+    messages: list[dict[str, Any]],
+    params: LLMParams,
+) -> None:
+    async for delta in client.stream(model, messages, params=params):
+        if isinstance(delta, TextDelta):
+            click.echo(delta.text, nl=False)
 
 
 def summarize_log(
     log_file: Path,
     model: str,
-    host: str | None = None,
-    context_size: int = 128000,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    params: LLMParams | None = None,
 ) -> int:
     """Run the summarizer on the given log file."""
     try:
@@ -64,7 +88,8 @@ def summarize_log(
         "applicable."
     )
 
-    client = ollama.Client(host=host)
+    resolved_base_url, resolved_api_key = resolve_connection(base_url, api_key)
+    client = OpenAIClient(base_url=resolved_base_url, api_key=resolved_api_key)
 
     click.secho(
         f"Summarizing {log_file} ({len(lines)} lines) using {model}...",
@@ -72,26 +97,14 @@ def summarize_log(
     )
     click.echo()
 
-    messages = [{"role": "user", "content": prompt}]
+    messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+    llm_params = params or LLMParams.defaults_for_model(model)
 
     try:
-        # We need a large context window to fit the logs
-        prompt_options = {
-            "num_ctx": context_size,
-        }
-
-        for part in client.chat(
-            model=model,
-            messages=messages,
-            stream=True,
-            options=prompt_options,
-        ):
-            content = part["message"]["content"]
-            click.echo(content, nl=False)
-
-    except ollama.ResponseError as e:
+        asyncio.run(_stream_summary(client, model, messages, llm_params))
+    except LLMClientError as e:
         click.secho(
-            f"\nFailed to communicate with ollama: {e}",
+            f"\nFailed to communicate with the LLM: {e}",
             fg="red",
             err=True,
         )
@@ -108,35 +121,43 @@ def summarize_log(
 )
 @click.option(
     "--model",
-    default="gemma3:27b",
-    help="The name of the Ollama model to use. Defaults to gemma3:27b.",
+    default="gemma4:e4b",
+    help="The name of the model to use. Defaults to gemma4:e4b.",
 )
 @click.option(
-    "-h",
-    "--ollama-host",
+    "--base-url",
     default=None,
-    help="The URL for the ollama instance.",
+    help=(
+        "Base URL of the OpenAI-compatible gateway. Falls back to the "
+        "MAD_WORLD_BASE_URL environment variable, then OPENAI_BASE_URL."
+    ),
 )
 @click.option(
-    "--context-size",
-    default=128000,
-    type=int,
+    "--api-key",
+    default=None,
     help=(
-        "Context window size to use. Must be large enough to fit the "
-        "log file. Defaults to 128000."
+        "API key for the gateway. Falls back to the MAD_WORLD_API_KEY "
+        "environment variable, then OPENAI_API_KEY."
     ),
 )
 def main(
     log_file: Path,
     model: str,
-    ollama_host: str | None = None,
-    context_size: int = 128000,
+    base_url: str | None = None,
+    api_key: str | None = None,
 ) -> None:
     """
-    Summarize a Mad World debug log using an Ollama model.
+    Summarize a Mad World debug log using an OpenAI-compatible gateway.
     """
     try:
-        sys.exit(summarize_log(log_file, model, ollama_host, context_size))
+        sys.exit(
+            summarize_log(
+                log_file,
+                model,
+                base_url=base_url,
+                api_key=api_key,
+            )
+        )
     except (KeyboardInterrupt, EOFError):
         click.echo()
         sys.exit(0)
