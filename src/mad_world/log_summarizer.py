@@ -20,6 +20,9 @@ from mad_world.llm_client import (
 if TYPE_CHECKING:
     from typing import Any
 
+# Leave room for chain-of-thought plus the final summary.
+_DEFAULT_SUMMARY_MAX_TOKENS = 2**15
+
 
 async def _stream_summary(
     client: LLMClient,
@@ -98,7 +101,17 @@ def summarize_log(
     click.echo()
 
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
-    llm_params = params or LLMParams.defaults_for_model(model)
+    if params is None:
+        defaults = LLMParams.defaults_for_model(model)
+        llm_params = defaults.model_copy(
+            update={
+                "max_tokens": max(
+                    defaults.max_tokens, _DEFAULT_SUMMARY_MAX_TOKENS
+                )
+            }
+        )
+    else:
+        llm_params = params
 
     try:
         asyncio.run(_stream_summary(client, model, messages, llm_params))

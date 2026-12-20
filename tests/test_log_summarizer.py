@@ -110,7 +110,7 @@ def test_summarize_log_success(
 
     call = client.calls[0]
     assert call["model"] == "test_model"
-    assert call["params"] == LLMParams.defaults_for_model("test_model")
+    assert call["params"] == LLMParams(max_tokens=2**15)
     assert "0001: Line 1" in call["messages"][0]["content"]
     assert "0002: Line 2" in call["messages"][0]["content"]
 
@@ -137,8 +137,8 @@ def test_summarize_log_uses_env_connection_fallback(
     client_cls.assert_called_once_with(
         base_url="https://env.test/v1", api_key="env-key"
     )
-    assert client.calls[0]["params"] == LLMParams.defaults_for_model(
-        "gemma4:e4b"
+    assert client.calls[0]["params"] == LLMParams(
+        max_tokens=2**15, context_size=131072
     )
 
 
