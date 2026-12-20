@@ -142,6 +142,27 @@ def test_summarize_log_uses_env_connection_fallback(
     )
 
 
+def test_summarize_log_preserves_larger_model_default(
+    tmp_path: Path,
+) -> None:
+    log_file = tmp_path / "log.txt"
+    log_file.write_text("Line 1")
+
+    client = FakeStreamClient(deltas=[TextDelta(text="Summary")])
+    with (
+        patch.object(
+            LLMParams,
+            "defaults_for_model",
+            return_value=LLMParams(max_tokens=65536),
+        ),
+        patch("mad_world.log_summarizer.OpenAIClient", return_value=client),
+    ):
+        result = summarize_log(log_file, "model")
+
+    assert result == 0
+    assert client.calls[0]["params"] == LLMParams(max_tokens=65536)
+
+
 def test_summarize_log_explicit_params_override(
     tmp_path: Path,
 ) -> None:
