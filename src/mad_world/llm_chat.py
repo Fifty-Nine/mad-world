@@ -19,12 +19,8 @@ from prompt_toolkit.styles import Style
 from pydantic import ValidationError
 
 from mad_world.config import LLMParams, resolve_connection
-from mad_world.llm_client import (
-    LLMClient,
-    LLMClientError,
-    OpenAIClient,
-    ReasoningDelta,
-)
+from mad_world.llm_client import LLMClient, LLMClientError, OpenAIClient
+from mad_world.llm_ui import render_stream
 
 # Define styles for the prompt
 style = Style.from_dict(
@@ -110,22 +106,9 @@ async def stream_response(
     llm_params: LLMParams,
 ) -> str:
     """Stream a completion, rendering deltas, and return the answer text."""
-    full_response = ""
-    in_reasoning = False
-    async for delta in client.stream(model, messages, params=llm_params):
-        is_reasoning = isinstance(delta, ReasoningDelta)
-        if in_reasoning != is_reasoning:
-            click.echo()
-            in_reasoning = is_reasoning
-        if in_reasoning:
-            # Reasoning deltas use an explicit dark color and italic; the
-            # SGR faint attribute is unreliable under multiplexers such
-            # as zellij.
-            click.secho(delta.text, fg="bright_black", italic=True, nl=False)
-        else:
-            click.echo(delta.text, nl=False)
-            full_response += delta.text
-    return full_response
+    return await render_stream(
+        client.stream(model, messages, params=llm_params)
+    )
 
 
 async def prompt_loop(
