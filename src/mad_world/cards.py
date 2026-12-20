@@ -35,7 +35,11 @@ class InvalidCardKindError(ValueError):
 class BaseCard(BaseModel, ABC):
     """The common base type for all cards in the game."""
 
-    card_kind: ClassVar[str]
+    # Read-only discriminator: subclasses must define card_kind as a plain
+    # class attribute, optionally narrowed to a Literal of their own kind.
+    @property
+    def card_kind(self) -> str:
+        raise NotImplementedError
 
     _registry: ClassVar[dict[str, type[BaseCard]]] = {}
 
@@ -53,7 +57,7 @@ class BaseCard(BaseModel, ABC):
         super().__init_subclass__(*args, **kwargs)
         kind = getattr(cls, "card_kind", None)
 
-        if kind is None:
+        if not isinstance(kind, str):
             return
 
         if kind in cls._registry:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import random
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from mad_world.core import GameState
 from mad_world.enums import GamePhase
@@ -42,7 +42,7 @@ def test_check_endgame_mandates() -> None:
 
     # Verify check_endgame_mandates works properly with a returned value
     class MockEndgameMandate(BaseMandate):
-        card_kind = "mock_end"
+        card_kind: ClassVar[Literal["mock_end"]] = "mock_end"
         is_instant: ClassVar[bool] = False
         title: ClassVar[str] = "Mock"
         description: ClassVar[str] = "Mock description"

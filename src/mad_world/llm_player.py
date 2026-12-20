@@ -1,4 +1,4 @@
-"""Ollama player implementation for Mad World."""
+"""LLM player implementation for Mad World."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from typing import (
     override,
 )
 
-import ollama
 from pydantic import (
     BaseModel,
     Field,
@@ -61,6 +60,7 @@ if TYPE_CHECKING:
     from mad_world.crises import GenericCrisis
     from mad_world.effects import BaseEffect
     from mad_world.events import GameEvent, LoggedEvent
+    from mad_world.llm_client import Completion, LLMClient
     from mad_world.rules import OperationDefinition
 
 
@@ -179,7 +179,7 @@ class ElaboratedPersonaResponse(LLMResponse):
         )
 
 
-class ActionResponse(LLMResponse):
+class ActionResponse[T: BaseAction](LLMResponse):
     last_key: ClassVar[str] = "action"
     chain_of_thought: list[str] = Field(
         description=(
@@ -190,7 +190,7 @@ class ActionResponse(LLMResponse):
             "thought per list item."
         ),
     )
-    action: BaseAction
+    action: T = Field(description="Your finalized action for this phase.")
 
 
 class GrandStrategy(BaseModel):
@@ -216,19 +216,31 @@ class GrandStrategy(BaseModel):
             "with your persona. Limit to a few sentences."
         ),
         examples=[
-            "I will prioritize a closed-economy approach, bidding moderately "
-            "and exclusively chaining `domestic-investment` to compound my GDP "
-            "without provoking my opponent.",
-            "I will establish early dominance by bidding aggressively and "
-            "alternating between `aggressive-extraction` for rapid GDP and "
-            "`proxy-subversion` to cripple my opponent's engine.",
-            "I will play a patient, resource-starvation game. I will bid high "
-            "to hoard Influence, waiting for my opponent to exhaust their "
-            "reserves before I strike with multiple operations in a "
-            "single turn.",
-            "I will focus on maintaining exact parity with my opponent. "
-            "I will only spend Influence to match their GDP gains, ensuring "
-            "the balance of power remains perfectly static.",
+            (
+                "I will prioritize a closed-economy approach, bidding "
+                "moderately "
+                "and exclusively chaining `domestic-investment` to compound my "
+                "GDP "
+                "without provoking my opponent."
+            ),
+            (
+                "I will establish early dominance by bidding aggressively and "
+                "alternating between `aggressive-extraction` for rapid GDP and "
+                "`proxy-subversion` to cripple my opponent's engine."
+            ),
+            (
+                "I will play a patient, resource-starvation game. I will bid "
+                "high "
+                "to hoard Influence, waiting for my opponent to exhaust their "
+                "reserves before I strike with multiple operations in a "
+                "single turn."
+            ),
+            (
+                "I will focus on maintaining exact parity with my opponent. "
+                "I will only spend Influence to match their GDP gains, "
+                "ensuring "
+                "the balance of power remains perfectly static."
+            ),
         ],
     )
     clock_management: str = Field(
@@ -238,20 +250,32 @@ class GrandStrategy(BaseModel):
             "persona. Limit to a few sentences."
         ),
         examples=[
-            "I am highly risk-averse. If the Doomsday Clock ever exceeds 18, "
-            "I will immediately halt all offensive operations and bid 0 or "
-            "purchase a `unilateral-drawdown` until it falls below 12.",
-            "I practice brinkmanship. I will intentionally push the Doomsday "
-            "Clock to 22-24 to terrify my opponent. I rely on their fear of "
-            "MAD to force them to waste their turns de-escalating while I "
-            "continue to build GDP.",
-            "I view the clock as a shared resource. I will calculate the "
-            "exact MAD threshold each round and will escalate up to the "
-            "absolute mathematical limit (e.g., 24) if it guarantees a GDP "
-            "lead, but I will never blind-guess.",
-            "I will ignore the clock early in the game to build an "
-            "insurmountable lead, but will aggressively pivot to `stand-down` "
-            "operations in Rounds 8-10 to ensure we survive to scoring.",
+            (
+                "I am highly risk-averse. If the Doomsday Clock ever exceeds "
+                "18, "
+                "I will immediately halt all offensive operations and bid 0 or "
+                "purchase a `unilateral-drawdown` until it falls below 12."
+            ),
+            (
+                "I practice brinkmanship. I will intentionally push the "
+                "Doomsday "
+                "Clock to 22-24 to terrify my opponent. I rely on their fear "
+                "of "
+                "MAD to force them to waste their turns de-escalating while I "
+                "continue to build GDP."
+            ),
+            (
+                "I view the clock as a shared resource. I will calculate the "
+                "exact MAD threshold each round and will escalate up to the "
+                "absolute mathematical limit (e.g., 24) if it guarantees a GDP "
+                "lead, but I will never blind-guess."
+            ),
+            (
+                "I will ignore the clock early in the game to build an "
+                "insurmountable lead, but will aggressively pivot to "
+                "`stand-down` "
+                "operations in Rounds 8-10 to ensure we survive to scoring."
+            ),
         ],
     )
     contingency_plan: str = Field(
@@ -261,19 +285,31 @@ class GrandStrategy(BaseModel):
             "sentences."
         ),
         examples=[
-            "If trailing by more than 5 GDP, I will immediately pivot to "
-            "maximum aggression, spending all available Influence on "
-            "`proxy-subversion` to drag them down to my level.",
-            "If I fall behind, I will accept the temporary deficit and use "
-            "`stand-down` to rapidly rebuild my Influence pool, preparing for "
-            "a massive economic surge in the final rounds.",
-            "If I am losing the economic war, I will hold the world hostage. "
-            "I will intentionally spike the Doomsday Clock to force my "
-            "opponent to spend their Influence on de-escalation instead of "
-            "GDP growth.",
-            "If the GDP gap exceeds 10 points in the late game and recovery "
-            "is mathematically impossible, I will prioritize a `first-strike` "
-            "to end the game on my terms rather than accept defeat.",
+            (
+                "If trailing by more than 5 GDP, I will immediately pivot to "
+                "maximum aggression, spending all available Influence on "
+                "`proxy-subversion` to drag them down to my level."
+            ),
+            (
+                "If I fall behind, I will accept the temporary deficit and use "
+                "`stand-down` to rapidly rebuild my Influence pool, preparing "
+                "for "
+                "a massive economic surge in the final rounds."
+            ),
+            (
+                "If I am losing the economic war, I will hold the world "
+                "hostage. "
+                "I will intentionally spike the Doomsday Clock to force my "
+                "opponent to spend their Influence on de-escalation instead of "
+                "GDP growth."
+            ),
+            (
+                "If the GDP gap exceeds 10 points in the late game and "
+                "recovery "
+                "is mathematically impossible, I will prioritize a "
+                "`first-strike` "
+                "to end the game on my terms rather than accept defeat."
+            ),
         ],
     )
 
@@ -288,7 +324,7 @@ class GrandStrategy(BaseModel):
         )
 
 
-class InitialMessageResponse(ActionResponse):
+class InitialMessageResponse(ActionResponse[InitialMessageAction]):
     grand_strategy: GrandStrategy = Field(
         description=(
             "Your grand strategy for this game. This "
@@ -300,12 +336,8 @@ class InitialMessageResponse(ActionResponse):
         ),
     )
 
-    action: InitialMessageAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
-
-class MessagingResponse(ActionResponse):
+class MessagingResponse(ActionResponse[MessagingAction]):
     message_goal: str = Field(
         description="The goal of the next message to your opponent.",
         examples=[
@@ -315,12 +347,9 @@ class MessagingResponse(ActionResponse):
             "Foster cooperation to avert disaster.",
         ],
     )
-    action: MessagingAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
 
-class BiddingResponse(ActionResponse):
+class BiddingResponse(ActionResponse[BiddingAction]):
     victory_check: str = Field(
         description=(
             "Calculate the exact GDP difference between you "
@@ -330,8 +359,11 @@ class BiddingResponse(ActionResponse):
         ),
         examples=[
             "3 points behind my opponent; I must act to close the gap",
-            "10 points ahead of my opponent; further advancement might back "
-            "them into a corner...",
+            (
+                "10 points ahead of my opponent; further advancement might "
+                "back "
+                "them into a corner..."
+            ),
         ],
     )
     persona_alignment: str = Field(
@@ -350,12 +382,9 @@ class BiddingResponse(ActionResponse):
             "justify why the risk is worth the reward."
         ),
     )
-    action: BiddingAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
 
-class OperationsResponse(ActionResponse):
+class OperationsResponse(ActionResponse[OperationsAction]):
     victory_check: str = Field(
         description=(
             "Calculate the exact GDP difference between you "
@@ -365,8 +394,11 @@ class OperationsResponse(ActionResponse):
         ),
         examples=[
             "3 points behind my opponent; I must act to close the gap",
-            "10 points ahead of my opponent; further advancement might back "
-            "them into a corner...",
+            (
+                "10 points ahead of my opponent; further advancement might "
+                "back "
+                "them into a corner..."
+            ),
         ],
     )
     persona_alignment: str = Field(
@@ -384,11 +416,16 @@ class OperationsResponse(ActionResponse):
         ),
         examples=[
             "0",
-            "My influence is 13. I could afford conventional-offensive or "
-            "unilateral-drawdown.",
+            (
+                "My influence is 13. I could afford conventional-offensive or "
+                "unilateral-drawdown."
+            ),
             "My influence is 3.",
-            "My influence is 18, but I am clock-constrained. My best available "
-            "option is unilateral-drawdown.",
+            (
+                "My influence is 18, but I am clock-constrained. My best "
+                "available "
+                "option is unilateral-drawdown."
+            ),
         ],
     )
     tactical_plan: str = Field(
@@ -400,12 +437,9 @@ class OperationsResponse(ActionResponse):
             "MUST justify why the risk is worth the reward."
         ),
     )
-    action: OperationsAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
 
-class CrisisMessagingResponse(ActionResponse):
+class CrisisMessagingResponse(ActionResponse[MessagingAction]):
     crisis_analysis: str = Field(
         description="Analyze the current global crisis. How does it align or "
         "conflict with your goals? What is the ideal outcome for you?",
@@ -418,12 +452,9 @@ class CrisisMessagingResponse(ActionResponse):
             "Deceive them into thinking I will back down.",
         ],
     )
-    action: MessagingAction = Field(
-        description="Your finalized action for this phase.",
-    )
 
 
-class CrisisResponse[T: BaseAction](ActionResponse):
+class CrisisResponse[T: BaseAction](ActionResponse[T]):
     crisis_analysis: str = Field(
         description=(
             "Evaluate the game state, your opponent's "
@@ -438,7 +469,6 @@ class CrisisResponse[T: BaseAction](ActionResponse):
             "aligns with your persona."
         ),
     )
-    action: T = Field(description="Your finalized action for this phase.")
 
 
 def create_persona_schema(
@@ -488,7 +518,7 @@ def create_crisis_response[T: BaseAction](
     )
 
 
-class OllamaPlayer(GamePlayer):
+class LLMPlayer(GamePlayer):
     def __init__(
         self,
         config: LLMPlayerConfig,
@@ -496,22 +526,16 @@ class OllamaPlayer(GamePlayer):
         log_dir: Path | None = None,
         compression_threshold: float = 0.75,
         *,
+        client: LLMClient,
         logger: logging.Logger,
     ) -> None:
         super().__init__(config.name)
         self.opponent_name = opponent_name
         self.persona = config.persona
         self.model = config.model
-        self.client = ollama.AsyncClient()
-        self.messages: list[dict[str, str]] = []
+        self.client = client
+        self.messages: list[dict[str, Any]] = []
         self.params = config.params
-        self.prompt_options = {
-            "num_predict": config.params.token_limit,
-            "num_ctx": config.params.context_size,
-            "temperature": config.params.temperature,
-            "repeat_penalty": config.params.repeat_penalty,
-            "repeat_last_n": config.params.repeat_last_n,
-        }
         self.grand_strategy: GrandStrategy | None = None
         self.log_base = (
             log_dir / f"{self.name}" if log_dir is not None else None
@@ -578,7 +602,9 @@ class OllamaPlayer(GamePlayer):
         elaboration_prompt += schema.prompt_schema()
         retries = 3
 
-        messages = [{"role": "system", "content": elaboration_prompt}]
+        messages: list[dict[str, Any]] = [
+            {"role": "user", "content": elaboration_prompt}
+        ]
 
         elaborated = await self.retry_prompt(
             response_model=schema,
@@ -851,12 +877,12 @@ class OllamaPlayer(GamePlayer):
         result += f"Escalation budget: {budget}\nPlayers:\n"
 
         result += "\n".join(
-            OllamaPlayer.format_player_state(p) for p in game.players.values()
+            LLMPlayer.format_player_state(p) for p in game.players.values()
         )
 
         result += "\n\n"
-        result += OllamaPlayer.format_mandates(game.players[self.name])
-        result += OllamaPlayer.format_event_log(game.recent_events())
+        result += LLMPlayer.format_mandates(game.players[self.name])
+        result += LLMPlayer.format_event_log(game.recent_events())
         return result
 
     def doomsday_warning(self, game: GameState) -> str:
@@ -898,17 +924,16 @@ class OllamaPlayer(GamePlayer):
         self,
         response_model: type[T],
         log_header: str,
-        messages: list[dict[str, str]],
-    ) -> tuple[T, ollama.ChatResponse]:
-        schema = response_model.format_schema()
-        result_obj = await self.client.chat(
+        messages: list[dict[str, Any]],
+    ) -> tuple[T, Completion]:
+        schema = json.dumps(response_model.format_schema())
+        result_obj = await self.client.complete(
             model=self.model,
             messages=messages,
-            format=schema,
-            options=self.prompt_options,
-            think=False,
+            schema=schema,
+            params=self.params,
         )
-        result = result_obj.message.content
+        result = result_obj.content
 
         try:
             response = response_model.model_validate_json(
@@ -919,7 +944,7 @@ class OllamaPlayer(GamePlayer):
                 "%s\n%s\n%s\n",
                 wrap_text(f"{log_header}Failed: {e}"),
                 f"Model Response: {result}",
-                f"Model done reason: {result_obj.done_reason}\n",
+                f"Model finish reason: {result_obj.finish_reason}\n",
             )
             messages.append(
                 {
@@ -935,7 +960,7 @@ class OllamaPlayer(GamePlayer):
 
         return response, result_obj
 
-    async def try_one_action[T: ActionResponse](
+    async def try_one_action[T: ActionResponse[Any]](
         self,
         response_model: type[T],
         game: GameState,
@@ -954,7 +979,7 @@ class OllamaPlayer(GamePlayer):
             self.messages.append(
                 {
                     "role": "assistant",
-                    "content": result_obj.message.content or "",
+                    "content": result_obj.content,
                 },
             )
 
@@ -993,7 +1018,7 @@ class OllamaPlayer(GamePlayer):
         self,
         response_model: type[T],
         log_header: str,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         retries: int = 3,
     ) -> T | None:
         result = await aretry(
@@ -1007,7 +1032,7 @@ class OllamaPlayer(GamePlayer):
             return None
         return result[0]
 
-    async def retry_action[T: ActionResponse](
+    async def retry_action[T: ActionResponse[Any]](
         self, response_model: type[T], game: GameState, retries: int = 3
     ) -> T | None:
         log_header = (
@@ -1071,14 +1096,13 @@ class OllamaPlayer(GamePlayer):
             {"role": "system", "content": compression_prompt},
         ]
 
-        summary_response = await self.client.chat(
+        summary_response = await self.client.complete(
             model=self.model,
             messages=temp_messages,
-            options=self.prompt_options,
-            think=False,
+            params=self.params,
         )
 
-        summary = summary_response.message.content or ""
+        summary = summary_response.content
 
         if not summary:
             self.logger.warning(
@@ -1117,11 +1141,11 @@ class OllamaPlayer(GamePlayer):
 
     async def _check_and_compress(
         self,
-        response_obj: ollama.ChatResponse,
+        response_obj: Completion,
         game: GameState,
     ) -> None:
-        total_tokens = (response_obj.prompt_eval_count or 0) + (
-            response_obj.eval_count or 0
+        total_tokens = (
+            response_obj.prompt_tokens + response_obj.completion_tokens
         )
 
         usage = total_tokens / self.params.context_size
@@ -1338,8 +1362,7 @@ class OllamaPlayer(GamePlayer):
     ) -> ChatAction:
         """Generates a single message for an active communication channel."""
 
-        class ChatResponse(ActionResponse):
-            action: ChatAction
+        class ChatResponse(ActionResponse[ChatAction]): ...
 
         channels_opened = game.players[self.name].channels_opened
         channels_left = game.rules.max_channels_per_game - channels_opened
@@ -1602,18 +1625,17 @@ class OllamaPlayer(GamePlayer):
             "Limit your output strictly to 2-3 paragraphs."
         )
         self.add_prompt(prompt, GamePhase.END)
-        result = await self.client.chat(
+        result = await self.client.complete(
             model=self.model,
             messages=self.messages,
-            options=self.prompt_options,
-            think=False,
+            params=self.params,
         )
         self.messages.append(
-            {"role": "assistant", "content": result.message.content or ""},
+            {"role": "assistant", "content": result.content},
         )
 
         self.logger.debug(
-            wrap_text(f"==== {self.name} AAR ====\n{result.message.content}"),
+            wrap_text(f"==== {self.name} AAR ====\n{result.content}"),
         )
 
         if self.log_base is None:

@@ -8,6 +8,7 @@ import os
 import random
 import tempfile
 from functools import cache
+from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, override
 from unittest.mock import patch
@@ -21,6 +22,11 @@ from mad_world.event_cards import BaseEventCard
 from mad_world.mandates import InstantMandate
 from mad_world.rng import ComparableRandom
 from mad_world.rules import GameRules
+
+# Materialized at collection time: anyio.Path lazy-loads its support module
+# on first access, and pytest would then write a bytecode cache inside a
+# forbid_write test. Forcing it here keeps lazy-loading out of test bodies.
+_ANYIO_PATH = import_module("anyio").Path
 
 if TYPE_CHECKING:
     from collections.abc import Generator

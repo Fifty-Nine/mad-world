@@ -32,7 +32,7 @@ from mad_world.config import (
 from mad_world.enums import GameOverReason
 from mad_world.hooks import GameLoopHook
 from mad_world.human_player import HumanPlayer
-from mad_world.ollama_player import OllamaPlayer
+from mad_world.llm_player import LLMPlayer
 from mad_world.personas import random_persona
 from mad_world.trivial_players import CrazyIvan
 
@@ -129,7 +129,8 @@ def test_setup_logging(tmp_path: Path) -> None:
     assert log_file.exists()
 
 
-def test_get_player(tmp_path: Path) -> None:
+def test_get_player(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
 
@@ -153,7 +154,7 @@ def test_get_player(tmp_path: Path) -> None:
     assert player_crazy.name == "Alpha"
 
     # Test LLM player
-    player_ollama = get_player(
+    player_llm = get_player(
         LLMPlayerConfig(
             name="Alpha",
             model="gemma3:12b",
@@ -163,8 +164,8 @@ def test_get_player(tmp_path: Path) -> None:
         log_dir,
         logging.getLogger(__name__),
     )
-    assert isinstance(player_ollama, OllamaPlayer)
-    assert player_ollama.model == "gemma3:12b"
+    assert isinstance(player_llm, LLMPlayer)
+    assert player_llm.model == "gemma3:12b"
 
     # Test unknown bot
     with pytest.raises(ValueError, match="Unknown trivial player bot name"):
@@ -174,6 +175,89 @@ def test_get_player(tmp_path: Path) -> None:
             log_dir,
             logging.getLogger(__name__),
         )
+
+
+@pytest.mark.parametrize(
+    ("explicit_base", "explicit_key", "env", "expected"),
+    [
+        (None, None, {}, (None, None)),
+        (
+            None,
+            None,
+            {
+                "MAD_WORLD_BASE_URL": "https://mw.test/v1",
+                "MAD_WORLD_API_KEY": "mw-key",
+            },
+            ("https://mw.test/v1", "mw-key"),
+        ),
+        (
+            None,
+            None,
+            {
+                "OPENAI_BASE_URL": "https://openai.test/v1",
+                "OPENAI_API_KEY": "openai-key",
+            },
+            ("https://openai.test/v1", "openai-key"),
+        ),
+        (
+            None,
+            None,
+            {
+                "MAD_WORLD_BASE_URL": "https://mw.test/v1",
+                "MAD_WORLD_API_KEY": "mw-key",
+                "OPENAI_BASE_URL": "https://openai.test/v1",
+                "OPENAI_API_KEY": "openai-key",
+            },
+            ("https://mw.test/v1", "mw-key"),
+        ),
+        (
+            "https://explicit.test/v1",
+            "explicit-key",
+            {
+                "MAD_WORLD_BASE_URL": "https://mw.test/v1",
+                "MAD_WORLD_API_KEY": "mw-key",
+                "OPENAI_BASE_URL": "https://openai.test/v1",
+                "OPENAI_API_KEY": "openai-key",
+            },
+            ("https://explicit.test/v1", "explicit-key"),
+        ),
+    ],
+)
+def test_get_player_connection_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    explicit_base: str | None,
+    explicit_key: str | None,
+    env: dict[str, str],
+    expected: tuple[str | None, str | None],
+) -> None:
+    for var in (
+        "MAD_WORLD_BASE_URL",
+        "MAD_WORLD_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_API_KEY",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    for var, value in env.items():
+        monkeypatch.setenv(var, value)
+
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    with patch("mad_world.__main__.OpenAIClient") as mock_client:
+        get_player(
+            LLMPlayerConfig(
+                name="Alpha",
+                model="gemma3:12b",
+                base_url=explicit_base,
+                api_key=explicit_key,
+            ),
+            "Omega",
+            log_dir,
+            logging.getLogger(__name__),
+        )
+    mock_client.assert_called_once_with(
+        base_url=expected[0], api_key=expected[1]
+    )
 
 
 @pytest.mark.asyncio
@@ -346,6 +430,8 @@ def test_run_game_defaults(mock_amain: AsyncMock, tmp_path: Path) -> None:
 
     assert isinstance(alpha, LLMPlayerConfig)
     assert isinstance(omega, LLMPlayerConfig)
+    assert alpha.model == "gemma4:e4b"
+    assert omega.model == "gemma4:e4b"
     assert alpha.persona is not None
     assert omega.persona is not None
 
@@ -361,12 +447,84 @@ def test_run_game_custom(mock_amain: AsyncMock, tmp_path: Path) -> None:
 def test_cli_parsing(tmp_path: Path) -> None:
     argv = [
         "mad_world",
-        "--alpha.kind",
-        "human",
+        "--alpha",
+        (
+            '{"class_path": "mad_world.config.HumanPlayerConfig",'
+            ' "init_args": {"name": "HumAlpha"},'
+            ' "prior_init_args": "discard"}'
+        ),
+        "--omega",
+        (
+            '{"class_path": "mad_world.config.TrivialPlayerConfig",'
+            ' "init_args": {"name": "TrivOmega", "bot_name": "Pacifist"},'
+            ' "prior_init_args": "discard"}'
+        ),
+        "--log_dir",
+        str(tmp_path),
+    ]
+    with (
+        patch("mad_world.__main__.amain", new_callable=AsyncMock) as mock_amain,
+        patch("sys.argv", argv),
+    ):
+        main()
+        assert mock_amain.called
+        kwargs = mock_amain.call_args.kwargs
+        alpha = kwargs["alpha_config"]
+        omega = kwargs["omega_config"]
+
+        assert isinstance(alpha, HumanPlayerConfig)
+        assert alpha.name == "HumAlpha"
+        assert isinstance(omega, TrivialPlayerConfig)
+        assert omega.name == "TrivOmega"
+        assert omega.bot_name == "Pacifist"
+
+
+def test_cli_parsing_llm_connection(tmp_path: Path) -> None:
+    argv = [
+        "mad_world",
         "--alpha.name",
         "HumAlpha",
-        "--omega.kind",
-        "trivial",
+        "--alpha.model",
+        "ModelA",
+        "--alpha.base_url",
+        "https://gw.test/v1",
+        "--alpha.api_key",
+        "cli-secret",
+        "--omega.name",
+        "TrivOmega",
+        "--omega.model",
+        "ModelB",
+        "--log_dir",
+        str(tmp_path),
+    ]
+    with (
+        patch("mad_world.__main__.amain", new_callable=AsyncMock) as mock_amain,
+        patch("sys.argv", argv),
+    ):
+        main()
+        assert mock_amain.called
+        alpha = mock_amain.call_args.kwargs["alpha_config"]
+        assert isinstance(alpha, LLMPlayerConfig)
+        assert alpha.base_url == "https://gw.test/v1"
+        assert alpha.api_key == "cli-secret"
+
+
+@pytest.mark.xfail(
+    reason=(
+        "jsonargparse < 5.0 retains prior init_args when switching class_path"
+        " via bare class name"
+    )
+)
+@pytest.mark.filterwarnings("ignore:Changing class_path")
+def test_cli_parsing_terse(tmp_path: Path) -> None:
+    argv = [
+        "mad_world",
+        "--alpha",
+        "HumanPlayerConfig",
+        "--alpha.name",
+        "HumAlpha",
+        "--omega",
+        "TrivialPlayerConfig",
         "--omega.name",
         "TrivOmega",
         "--omega.bot_name",
@@ -403,7 +561,7 @@ def test_cli_parsing_uses_model_defaults(
         "not_my_model",
         "--alpha.params.temperature",
         "2.0",
-        "--alpha.params.token_limit=1234",
+        "--alpha.params.max_tokens=1234",
         "--omega.kind",
         "llm",
         "--omega.name",
@@ -419,9 +577,8 @@ def test_cli_parsing_uses_model_defaults(
     mock_files.return_value.joinpath.return_value.read_text.return_value = (
         '{"my_model": {    "temperature": -1.0,'
         '                 "context_size": 12345,'
-        '                  "token_limit": 4321,'
-        '               "repeat_penalty": 2.0,'
-        '                "repeat_last_n": 1234 }}'
+        '                  "max_tokens": 4321,'
+        '                 "top_p": 0.9 }}'
     )
     with (
         patch("mad_world.__main__.amain", new_callable=AsyncMock) as mock_amain,
@@ -434,7 +591,7 @@ def test_cli_parsing_uses_model_defaults(
         omega = kwargs["omega_config"]
 
         assert isinstance(alpha, LLMPlayerConfig)
-        assert alpha.params == LLMParams(temperature=2.0, token_limit=1234)
+        assert alpha.params == LLMParams(temperature=2.0, max_tokens=1234)
         assert isinstance(omega, LLMPlayerConfig)
         assert omega.name == "Omega"
         assert omega.params == LLMParams(
@@ -445,9 +602,8 @@ def test_cli_parsing_uses_model_defaults(
             # The rest, however, are unspecified, so they should use the
             # model-specific defaults.
             context_size=12345,
-            token_limit=4321,
-            repeat_penalty=2.0,
-            repeat_last_n=1234,
+            max_tokens=4321,
+            top_p=0.9,
         )
 
 
@@ -471,9 +627,8 @@ def test_cli_parsing_no_user_options(
     mock_files.return_value.joinpath.return_value.read_text.return_value = (
         '{"my_model": {    "temperature": -1.0,'
         '                 "context_size": 12345,'
-        '                  "token_limit": 4321,'
-        '               "repeat_penalty": 2.0,'
-        '                "repeat_last_n": 1234 }}'
+        '                  "max_tokens": 4321,'
+        '                 "top_p": 0.9 }}'
     )
     with (
         patch("mad_world.__main__.amain", new_callable=AsyncMock) as mock_amain,
@@ -488,21 +643,20 @@ def test_cli_parsing_no_user_options(
         assert omega.params == LLMParams(
             temperature=-1.0,
             context_size=12345,
-            token_limit=4321,
-            repeat_penalty=2.0,
-            repeat_last_n=1234,
+            max_tokens=4321,
+            top_p=0.9,
         )
 
 
 def test_cli_parsing_invalid() -> None:
     argv_1 = [
         "mad_world",
-        "--alpha.kind",
-        "human",
-        "--alpha.name",
-        "HumAlpha",
-        "--alpha.model",
-        "gemma3:12b",
+        "--alpha",
+        (
+            '{"class_path": "mad_world.config.HumanPlayerConfig",'
+            ' "init_args": {"name": "HumAlpha", "model": "gemma3:12b"},'
+            ' "prior_init_args": "discard"}'
+        ),
     ]
     with (
         patch("sys.argv", argv_1),
@@ -527,11 +681,11 @@ def test_get_explicitly_set_params() -> None:
     args = [
         "mad_world",
         "--alpha.params.temperature=0.5",
-        "--alpha.params.repeat_penalty=1.5",
+        "--alpha.params.max_tokens=1234",
     ]
     assert _get_explicitly_set_params(args, "alpha") == {
         "temperature",
-        "repeat_penalty",
+        "max_tokens",
     }
     assert _get_explicitly_set_params(args, "omega") == set()
 

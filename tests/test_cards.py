@@ -117,6 +117,11 @@ def test_bad_card_kind() -> None:
         BaseCard.model_validate({"card_kind": 1})
 
 
+def test_base_card_kind_not_implemented() -> None:
+    with pytest.raises(NotImplementedError):
+        _ = BaseCard.model_construct().card_kind
+
+
 def test_bad_card_serialization_type() -> None:
     with pytest.raises(ValidationError):
         BaseCard.model_validate(1)

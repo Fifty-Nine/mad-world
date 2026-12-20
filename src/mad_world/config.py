@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from enum import StrEnum
 from functools import cache
 from importlib.resources import files
@@ -24,6 +25,29 @@ def _load_model_defaults() -> dict[str, LLMParams]:
         return {}
 
 
+def resolve_connection(
+    base_url: str | None = None,
+    api_key: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Resolve connection settings as explicit > MAD_WORLD_* > OPENAI_*.
+
+    Empty values are treated as unset.
+    """
+    base_url = (
+        base_url
+        or os.environ.get("MAD_WORLD_BASE_URL")
+        or os.environ.get("OPENAI_BASE_URL")
+        or None
+    )
+    api_key = (
+        api_key
+        or os.environ.get("MAD_WORLD_API_KEY")
+        or os.environ.get("OPENAI_API_KEY")
+        or None
+    )
+    return base_url, api_key
+
+
 class PlayerKind(StrEnum):
     LLM = "llm"
     HUMAN = "human"
@@ -34,15 +58,15 @@ class LLMParams(BaseModel):
     temperature: float = Field(
         default=0.8, description="Temperature for the LLM."
     )
-    context_size: int = Field(default=2**15, description="Context window size.")
-    token_limit: int = Field(
-        default=2**13, description="Token limit per completion."
+    top_p: float = Field(
+        default=1.0, description="Nucleus sampling probability mass."
     )
-    repeat_penalty: float = Field(
-        default=1.1, description="Repetition penalty."
+    max_tokens: int = Field(
+        default=2**13, description="Maximum tokens per completion."
     )
-    repeat_last_n: int = Field(
-        default=64, description="Repetition context size."
+    context_size: int = Field(
+        default=2**15,
+        description="Context window size used for compression ratio.",
     )
 
     @staticmethod
@@ -56,6 +80,8 @@ class LLMPlayerConfig(BaseModel):
     model: str = Field(description="The LLM model being used.")
     persona: str | None = None
     params: LLMParams = Field(default_factory=LLMParams)
+    base_url: str | None = None
+    api_key: str | None = Field(default=None, repr=False)
 
     def with_model_defaults(
         self, explicit_params: set[str] | None = None
